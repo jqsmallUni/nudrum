@@ -1,0 +1,12 @@
+- dynamicFontDisplay function in class with settable parameters;
+Initialised with a typeface.
+The function takes in an skFont, text string and a given width / font height.
+Modifies skFont to have correct parameters for display within the given width.
+
+- verse class: contains timing information of a verse with all syllables.
+- verseRenderer interface: Takes a given section of a verseTab and performs instructions to render verse section
+    - loopedImageVerseRenderer
+    - loopedVideoVerseRenderer
+- verseDirector class: Takes in xml or json based file with instructions on rendering
+and a file containing the timing information of a verse.
+Takes in the necessary verseRenderer with parameters specified 

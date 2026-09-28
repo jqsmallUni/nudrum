@@ -1,0 +1,18 @@
+.debug-header {
+    align-items: center;
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+}
+
+.debug-output {
+    background: #101615;
+    border: 1px solid #40514d;
+    color: #dce8e2;
+    font-family: Consolas, monospace;
+    height: calc(100vh - 12rem);
+    margin: 0;
+    overflow: auto;
+    padding: 1rem;
+    white-space: pre-wrap;
+}

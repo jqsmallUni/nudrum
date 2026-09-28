@@ -1,0 +1,12 @@
+LANDSCAPE DISPLAY:
+font weight 1000
+width 100
+bars across canvas:2
+bar padding 0.1
+space between words 0.02
+lerp scale factor 1.65
+push extent 0.05
+rhyme colour padding 3px
+baseline to text height
+font size 60px
+line padding 6px

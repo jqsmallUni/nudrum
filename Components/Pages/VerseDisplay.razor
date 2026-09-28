@@ -1,0 +1,328 @@
+@page "/VerseDisplay"
+@implements IDisposable
+
+<PageTitle>Verse Display</PageTitle>
+
+<section class="verse-display-page">
+    <div class="verse-display-heading">
+        <p class="eyebrow">SkiaSharp / variable font</p>
+        <h1>Verse Display</h1>
+        <p>The native canvas above the BlazorWebView renders this text.</p>
+    </div>
+
+    <label for="verse-input-mode">Verse input</label>
+    <select id="verse-input-mode" @bind="verseInputMode">
+        <option value="text">Text</option>
+        <option value="json">JSON</option>
+    </select>
+
+    @if (verseInputMode == "text")
+    {
+        <label for="sample-text">Verse text</label>
+        <textarea id="sample-text" class="sample-input" rows="8" wrap="soft" @bind="sampleText" @bind:event="oninput"></textarea>
+    }
+    else
+    {
+        <label for="verse-json-file">Verse JSON file</label>
+        <InputFile id="verse-json-file" class="json-file-input" accept=".json,application/json" OnChange="OnJsonFileSelected" />
+        @if (!string.IsNullOrWhiteSpace(jsonFileName))
+        {
+            <p class="selected-file">Selected: @jsonFileName</p>
+        }
+    }
+
+    <button type="button" class="load-verse" @onclick="LoadVerse">Load Verse</button>
+    @if (!string.IsNullOrWhiteSpace(loadError))
+    {
+        <p class="load-error" role="alert">@loadError</p>
+    }
+
+    <label for="typeface-mode">Typeface mode</label>
+    <select id="typeface-mode" @bind="typefaceMode" @bind:after="Publish">
+        <option value="scaling">Style by Scaling</option>
+        <option value="stress">Style by Stress</option>
+    </select>
+
+    @if (typefaceMode == "scaling")
+    {
+        <label for="font-weight">Font weight: @fontWeight</label>
+        <input id="font-weight" class="font-weight-input" type="range" min="600" max="1200" step="1" @bind="fontWeight" @bind:event="oninput" @bind:after="Publish" />
+    }
+    else
+    {
+        <label for="unstressed-weight">Unstressed weight: @unstressedWeight</label>
+        <input id="unstressed-weight" class="font-weight-input" type="range" min="300" max="1200" step="1" @bind="unstressedWeight" @bind:event="oninput" @bind:after="Publish" />
+
+        <label for="stressed-weight">Stressed weight: @stressedWeight</label>
+        <input id="stressed-weight" class="font-weight-input" type="range" min="300" max="1200" step="1" @bind="stressedWeight" @bind:event="oninput" @bind:after="Publish" />
+    }
+
+    <label for="font-wdth">@(typefaceMode == "stress" ? "Default width" : "Width (wdth)"): @fontWidth.ToString("0")</label>
+    <input id="font-wdth" class="font-wdth-input" type="range" min="50" max="150" step="1" @bind="fontWidth" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="padding-left">Padding left: @paddingLeft.ToString("0.00")</label>
+    <input id="padding-left" class="padding-left-input" type="range" min="0" max="0.5" step="0.01" @bind="paddingLeft" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="padding-right">Padding right: @paddingRight.ToString("0.00")</label>
+    <input id="padding-right" class="padding-right-input" type="range" min="0" max="0.5" step="0.01" @bind="paddingRight" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="bars-per-row">Bars per row: @barsPerRow.ToString("0.0")</label>
+    <input id="bars-per-row" class="bars-per-row-input" type="range" min="0.5" max="2" step="0.1" @bind="barsPerRow" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="word-spacing">Space between words: @wordSpacing.ToString("0.00")</label>
+    <input id="word-spacing" class="word-spacing-input" type="range" min="0" max="0.2" step="0.005" @bind="wordSpacing" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="scale-factor">Lerp scale factor: @scaleFactor.ToString("0.00")</label>
+    <input id="scale-factor" class="scale-factor-input" type="range" min="0" max="5" step="0.01" @bind="scaleFactor" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="push-extent">Push extent: @pushExtent.ToString("0.00") beats</label>
+    <input id="push-extent" class="push-extent-input" type="range" min="0" max="0.2" step="0.01" @bind="pushExtent" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="rhyme-colour-padding">Rhyme colour padding: @rhymeColourPadding px</label>
+    <input id="rhyme-colour-padding" class="rhyme-colour-padding-input" type="range" min="0" max="10" step="1" @bind="rhymeColourPadding" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="rhyme-rect-vertical-offset">Rhyme rectangle vertical offset: @rhymeRectVerticalOffset px</label>
+    <input id="rhyme-rect-vertical-offset" class="rhyme-rect-vertical-offset-input" type="range" min="-100" max="100" step="1" @bind="rhymeRectVerticalOffset" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="rhyme-rect-vertical-mode">Rhyme rectangle height</label>
+    <select id="rhyme-rect-vertical-mode" @bind="rhymeRectVerticalMode" @bind:after="Publish">
+        <option value="text">Baseline to text height</option>
+        <option value="descenders">Include descenders</option>
+        <option value="individual">Do not align across bars</option>
+    </select>
+
+    <label for="background-color">Background color</label>
+    <input id="background-color" class="color-input" type="color" @bind="backgroundColor" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="text-color">Text color</label>
+    <input id="text-color" class="color-input" type="color" @bind="textColor" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="hover-text-color">Hovered text color</label>
+    <input id="hover-text-color" class="color-input" type="color" @bind="hoverTextColor" @bind:event="oninput" @bind:after="Publish" />
+
+    <div class="rhyme-colours" aria-label="Rhyme colours">
+        <button type="button" class="add-rhyme-colour" title="Add rhyme colour" @onclick="AddRhymeColour">+</button>
+        @for (int i = 0; i < rhymeColours.Count; i++)
+        {
+            int colourIndex = i;
+            <input class="rhyme-colour @(selectedRhymeColourIndex == colourIndex ? "selected" : "")" type="color" value="@rhymeColours[colourIndex]" title="Rhyme colour" @oninput="(e => SetRhymeColour(colourIndex, e.Value?.ToString() ?? rhymeColours[colourIndex]))" @onclick="(() => SelectRhymeColour(colourIndex))" />
+        }
+    </div>
+
+    <label for="font-size">Font size: @fontSize px</label>
+    <input id="font-size" class="font-size-input" type="range" min="48" max="180" step="1" @bind="fontSize" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="font-scale-x">Scale factor: @fontScaleX.ToString("0.00")</label>
+    <input id="font-scale-x" class="font-scale-x-input" type="range" min="0" max="5" step="0.01" @bind="fontScaleX" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="line-padding">Line padding: @linePadding px</label>
+    <input id="line-padding" class="line-padding-input" type="range" min="0" max="160" step="1" @bind="linePadding" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="line-horizontal-offset">Line horizontal offset: @lineHorizontalOffset px</label>
+    <input id="line-horizontal-offset" class="line-horizontal-offset-input" type="range" min="-100" max="100" step="1" @bind="lineHorizontalOffset" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="syllable-limit">Syllable limit (0 = all): @syllableLimit</label>
+    <input id="syllable-limit" class="syllable-limit-input" type="number" min="0" step="1" @bind="syllableLimit" @bind:event="oninput" @bind:after="Publish" />
+
+    <label for="renderer-type">Renderer</label>
+    <select id="renderer-type" @bind="rendererType" @bind:after="Publish">
+        <option value="byRows">By rows (crosshair reveals rows)</option>
+        <option value="byPosition">By position (anchor final syllable to crosshair)</option>
+    </select>
+</section>
+
+@code {
+    private string sampleText = "13*_ you (know the) (pun will) (diss you) (if your whole) 2*steez is (un-of)-(fic-ial,  I'll) (come and) (get you and) (let the) (des-ert) 2*eez 2*tongue (kiss you,> with)> 2*one (pis-tol and) 2*two 2*clips _ i'll (make your) (crew 2*do) (2*flips like) (ac-ro)-(bat-ics I'm) (cha-ris)-(mat-ic, my) (gat is) (ma-gic!) _ it 2*makes (rap-pers) (di>-sa>-2*ppear) (whis-per) (in your) 2*ear (cry-stal) 2*clear (come 2*here) _ (let me) (kiss your) 2*tears (eve-ry)-(thing you) (2*fear is) 2*here _ (you ain't) (got-ta) 2*search (furt-her, the) 2*first (mur-der's the) 2*worst (now <i)> 2*thirst (fur-ther) (for re)-(2*verse) 2*birth (eve-ry) 2*verse 2*hurts (ev-ery) 2*curse (wor-d's) al-(rea-dy) (more of)-(fen-ding than) (ed-die) 2*murph's 2*worst i> 2*thirst for 2*blood (like a) 2*vam-(pi-re) (an-y man) (clai-ming his) 2*game's (tig-hter) _ _ (is a) 2*god 2*damn (li-ar i) (set him on) (fi-re re)-(ti-re your) (train of) 2*thought (drain a) (quart of)";
+    private string verseInputMode = "text";
+    private string jsonInput = string.Empty;
+    private string? jsonFileName;
+    private string? loadError;
+    private const long MaxJsonFileSize = 10 * 1024 * 1024;
+    private int fontWeight = 1000;
+    private float fontWidth = 100f;
+    private float paddingLeft = 0.05f;
+    private float paddingRight = 0.05f;
+    private float barsPerRow = 1f;
+    private float wordSpacing = 0.02f;
+    private float scaleFactor = 1.65f;
+    private string typefaceMode = "scaling";
+    private int unstressedWeight = 700;
+    private int stressedWeight = 1000;
+    private float pushExtent = 0.05f;
+    private int rhymeColourPadding = 3;
+    private float rhymeRectVerticalOffset;
+    private string rhymeRectVerticalMode = "text";
+    private string backgroundColor = "#172320";
+    private string textColor = "#F0EEE7";
+    private string hoverTextColor = "#D05D3F";
+    private int fontSize = 60;
+    private float fontScaleX = 1f;
+    private float linePadding = 6f;
+    private float lineHorizontalOffset;
+    private uint syllableLimit;
+    private string rendererType = "byRows";
+    private List<string> rhymeColours = [];
+    private int selectedRhymeColourIndex;
+
+    protected override void OnInitialized()
+    {
+        var state = VerseRenderInfo.Current;
+        if (state.HasSettings)
+        {
+            sampleText = state.Text;
+            fontWeight = state.Weight;
+            fontWidth = state.Width;
+            paddingLeft = state.PaddingLeft;
+            paddingRight = state.PaddingRight;
+            barsPerRow = state.BarsPerRow;
+            wordSpacing = state.WordSpacing;
+            scaleFactor = state.ScaleFactor;
+            typefaceMode = state.TypefaceMode;
+            unstressedWeight = state.UnstressedWeight;
+            stressedWeight = state.StressedWeight;
+            pushExtent = state.PushExtent;
+            rhymeColourPadding = (int)state.RhymeColourPadding;
+            rhymeRectVerticalOffset = state.RhymeRectVerticalOffset;
+            rhymeRectVerticalMode = state.RhymeRectVerticalMode;
+            backgroundColor = state.BackgroundColor;
+            textColor = state.TextColor;
+            hoverTextColor = state.HoverTextColor;
+            fontSize = (int)state.FontSize;
+            fontScaleX = state.ScaleX;
+            linePadding = state.LinePadding;
+            lineHorizontalOffset = state.LineHorizontalOffset;
+            syllableLimit = state.SyllableLimit;
+            rendererType = state.RendererType;
+            rhymeColours = [.. state.RhymeColours];
+            selectedRhymeColourIndex = state.SelectedRhymeColourIndex;
+        }
+
+        Publish();
+    }
+
+    private void Publish()
+    {
+        VerseRenderInfo.Current.Update(sampleText, fontWeight, fontWidth, paddingLeft, paddingRight, barsPerRow, wordSpacing, scaleFactor, pushExtent, rhymeColourPadding, rhymeRectVerticalOffset, rhymeRectVerticalMode, fontSize, fontScaleX, linePadding, lineHorizontalOffset, syllableLimit, rendererType, backgroundColor, textColor, hoverTextColor, typefaceMode, unstressedWeight, stressedWeight, rhymeColours, selectedRhymeColourIndex);
+    }
+
+    private void LoadVerse()
+    {
+        try
+        {
+            bool loadingJson = verseInputMode == "json";
+            VerseStream verse = loadingJson
+                ? VerseJsonParse.Parse(jsonInput)
+                : VerseTextParse.ParseTaggedVerse(sampleText);
+
+            if (verse.Syllables.Count == 0)
+                throw new InvalidOperationException("The verse does not contain any syllables.");
+
+            if (loadingJson)
+            {
+                sampleText = VerseTextParse.VerseStreamToParsedText(verse);
+                verseInputMode = "text";
+
+                if (verse.RhymeColours.Count > 0)
+                {
+                    rhymeColours = [.. verse.RhymeColours];
+                    selectedRhymeColourIndex = 0;
+                }
+            }
+
+            loadError = null;
+            Publish();
+            VerseRenderInfo.Current.SetLoadedVerse(verse);
+        }
+        catch (Exception ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private async Task OnJsonFileSelected(InputFileChangeEventArgs args)
+    {
+        loadError = null;
+        jsonInput = string.Empty;
+        jsonFileName = null;
+
+        IBrowserFile? file = args.File;
+        if (file is null)
+        {
+            loadError = "Select a JSON file to continue.";
+            return;
+        }
+
+        try
+        {
+            await using Stream stream = file.OpenReadStream(MaxJsonFileSize);
+            using var reader = new StreamReader(stream);
+            jsonInput = await reader.ReadToEndAsync();
+            jsonFileName = file.Name;
+        }
+        catch (IOException ex)
+        {
+            loadError = $"Could not read the selected file: {ex.Message}";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
+        {
+            loadError = $"Could not load the selected file: {ex.Message}";
+        }
+    }
+
+    private void AddRhymeColour()
+    {
+        rhymeColours.Add("#" + Random.Shared.Next(0x1000000).ToString("X6"));
+        selectedRhymeColourIndex = rhymeColours.Count - 1;
+        Publish();
+    }
+
+    private void SelectRhymeColour(int index)
+    {
+        selectedRhymeColourIndex = index;
+        Publish();
+    }
+
+    private void SetRhymeColour(int index, string colour)
+    {
+        rhymeColours[index] = colour;
+        Publish();
+    }
+
+    public void Dispose()
+    {
+        VerseRenderInfo.Current.Hide();
+    }
+}
+
+<style>
+    .verse-display-page { max-width: 1100px; padding: 3rem 0 20rem; color: #17231f; }
+    .verse-display-heading { margin-bottom: 2rem; }
+    .verse-display-heading h1 { margin: 0; font-size: clamp(3rem, 8vw, 6rem); line-height: .9; }
+    .verse-display-heading p { margin: .7rem 0 0; color: #577069; }
+    .eyebrow { color: #d05d3f !important; font-size: .75rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    label { display: block; margin: 1rem 0 .4rem; font-size: .85rem; font-weight: 700; }
+    .sample-input { box-sizing: border-box; display: block; width: 100%; min-height: 12rem; padding: .8rem 1rem; border: 1px solid #aab9b2; border-radius: 4px;
+    font: inherit; line-height: 1.5; resize: both; white-space: pre-wrap; overflow-wrap: break-word; }
+    .json-file-input { display: block; margin-top: .4rem; }
+    .selected-file { margin: .6rem 0 0; color: #577069; font-size: .9rem; }
+    .load-verse { margin-top: 1rem; padding: .55rem 1rem; border: 1px solid #17231f; border-radius: 4px; background: #17231f; color: #f0eee7; font: inherit; font-weight: 700; cursor: pointer; }
+    .load-error { margin: .6rem 0 0; color: #a63022; font-weight: 700; }
+    .font-weight-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .font-wdth-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .padding-left-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .padding-right-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .bars-per-row-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .word-spacing-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .scale-factor-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .push-extent-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .rhyme-colour-padding-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .color-input { width: 4rem; height: 2rem; padding: 0; border: 0; background: transparent; }
+    .font-size-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .font-scale-x-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .line-padding-input { width: min(100%, 32rem); accent-color: #d05d3f; }
+    .syllable-limit-input { width: min(100%, 12rem); }
+    .rhyme-colours { display: flex; align-items: center; gap: .5rem; margin: 1.5rem 0; }
+    .add-rhyme-colour { width: 2rem; height: 2rem; border: 1px solid #577069; background: #f0eee7; font-size: 1.4rem; line-height: 1; cursor: pointer; }
+    .rhyme-colour { width: 2rem; height: 2rem; padding: 0; border: 2px solid #577069; border-right-color: #fff; border-bottom-color: #fff; cursor: pointer; }
+    .rhyme-colour.selected { width: 2.25rem; height: 2.25rem; border-width: 3px; }
+</style>
