@@ -1,0 +1,11 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="rapdrumMAUI.Views.DebugOutputView">
+  <Grid RowDefinitions="Auto,*" Background="#101615" Margin="16">
+    <DockPanel Margin="0,0,0,12">
+      <Button Content="Clear" Command="{Binding ClearCommand}" DockPanel.Dock="Right" />
+      <TextBlock Text="Debug output" FontSize="24" FontWeight="Bold" />
+    </DockPanel>
+    <TextBox Grid.Row="1" Text="{Binding Output}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Consolas" />
+  </Grid>
+</UserControl>

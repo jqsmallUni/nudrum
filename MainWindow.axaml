@@ -1,0 +1,14 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:rapdrumMAUI.Views"
+        x:Class="rapdrumMAUI.MainWindow"
+        Title="Rap Drum"
+        Width="1440"
+        Height="900"
+        MinWidth="900"
+        MinHeight="600">
+  <TabControl>
+    <TabItem Header="Verse Display"><views:VerseDisplay /></TabItem>
+    <TabItem Header="Debug"><views:DebugOutputView /></TabItem>
+  </TabControl>
+</Window>
