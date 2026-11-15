@@ -1,0 +1,54 @@
+using Wordrum.Core.Model;
+
+namespace Wordrum.Core.Platform;
+
+// Services that touch the operating system. Shared code only sees these interfaces; each head
+// (Wordrum.Desktop, later Wordrum.Browser) implements them. See Docs/PLAN.md §2.1.
+
+/// <summary>Where one project lives: a folder on desktop, browser storage on the web.</summary>
+public interface IProjectStorage
+{
+    string DisplayName { get; }
+
+    Task<Project> LoadAsync(CancellationToken cancellationToken = default);
+
+    Task SaveAsync(Project project, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Identifies one analysis artifact by what it was computed from. When an input, a parameter or the algorithm
+/// changes, the key changes and the old entry simply stops matching (Docs/PLAN.md §7.2).
+/// </summary>
+public readonly record struct CacheKey(string Artifact, string InputsHash, string ParamsHash, int AlgorithmVersion)
+{
+    public override string ToString() => $"{Artifact}-{InputsHash}-{ParamsHash}-v{AlgorithmVersion}";
+}
+
+/// <summary>The analysis cache. Never holds a user decision, so losing it only costs recomputation.</summary>
+public interface ICacheStore
+{
+    Task<byte[]?> TryReadAsync(CacheKey key, CancellationToken cancellationToken = default);
+
+    Task WriteAsync(CacheKey key, ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default);
+
+    Task ClearAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Runs slow work (analysis, compile) without freezing the UI. The browser may not have real background threads,
+/// so work must be written in chunks that call <see cref="IWorkContext.YieldAsync"/> between them.
+/// </summary>
+public interface IBackgroundRunner
+{
+    Task<T> RunAsync<T>(Func<IWorkContext, ValueTask<T>> work, IProgress<double>? progress = null, CancellationToken cancellationToken = default);
+}
+
+public interface IWorkContext
+{
+    CancellationToken CancellationToken { get; }
+
+    void ReportProgress(double fraction);
+
+    /// <summary>Lets the UI run between chunks of work. Costs nothing where work already runs on a background thread.</summary>
+    ValueTask YieldAsync();
+}

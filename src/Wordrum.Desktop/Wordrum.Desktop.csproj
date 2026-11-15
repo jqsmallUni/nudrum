@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Windows head (later macOS/Linux). The only project allowed to touch the OS directly: see Docs/PLAN.md §2.1. -->
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <AssemblyName>Wordrum</AssemblyName>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia.Desktop" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Wordrum.App\Wordrum.App.csproj" />
+    </ItemGroup>
+
+</Project>

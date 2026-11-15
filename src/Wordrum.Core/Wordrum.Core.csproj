@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Domain model, time maths, editing and persistence. No UI, no Skia, no OS access (Docs/PLAN.md §2). -->
+
+    <PropertyGroup>
+        <!-- Turns on trimming/AOT analysers, which catch code that would break the WebAssembly build. -->
+        <IsAotCompatible>true</IsAotCompatible>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Wordrum.Core.Tests" />
+    </ItemGroup>
+
+</Project>

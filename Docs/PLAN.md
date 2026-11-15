@@ -1,0 +1,801 @@
+# Wordrum — Architecture Plan
+
+_Written 2026-11-14, updated 2026-11-15 (tempo anchors, what is keyframed, compile output, row assigner, analysis cache, decisions; then web support, per-syllable tracks, syllable sounds, stretch/typewriter transitions, stems, aspect variants; then scope cuts: no built-in separator, web exports mp4 only). Builds on `Docs/wordrum_docs.txt` (product spec) and `Docs/ARCHITECTURE.md` (the code as it is today, at `1711754` plus uncommitted work)._
+
+This is the **target** structure, not the current one. For what exists now, see `ARCHITECTURE.md`.
+
+---
+
+## 1. Summary
+
+Wordrum takes a song (mp3 + lyrics) and builds a **transcription**: the beat grid, syllable timings and drum hits. The user then designs a **visualisation** on top of it: the ruler, lyric styling and drum effects, all of which can change over time. The output is a video.
+
+Five ideas shape the whole design:
+
+1. **Two models, kept apart.** `Song` holds *what happens in the music*. `Visualisation` holds *how it looks*. The visualisation refers to song elements by stable ID and never owns timing data.
+2. **One time system.** Every musical position is an integer **tick** (960 per beat). A single `TempoMap` converts ticks to seconds and back. Quantisation, triplets and swing are exact integer arithmetic.
+3. **The renderer is a pure function.** `RenderFrame(project, timeSeconds) → pixels`, with no hidden state. The editor preview, scrubbing and video export all call the same code, so the preview matches the export frame for frame.
+4. **Manual editing comes first, automation after.** Beat tracking, onset detection and drum transcription all produce ordinary data the user can edit. Each item is marked `Auto` or `Manual`, and re-running analysis replaces only `Auto` items.
+5. **All edits go through commands.** The UI never changes model objects directly. That gives undo/redo, saving and cache invalidation in one place.
+
+---
+
+## 2. Solution structure
+
+Split the single project into several. The main rules:
+
+- **Core, Analysis, Layout and Rendering have no Avalonia dependency.** They can be tested headless and used for offscreen export.
+- **Only the platform heads touch the operating system.** Everything else goes through interfaces (§2.1), so the same code can run on Windows and in the browser.
+
+```
+Wordrum.sln
+├─ src/
+│  ├─ Wordrum.Core/          Domain model, time maths, commands/undo, persistence. No UI, no Skia.
+│  ├─ Wordrum.Audio/         Waveform peak pyramid, resampling; IAudioDecoder / IAudioOutput interfaces.
+│  ├─ Wordrum.Analysis/      DSP: onset detection, beat tracking, drum transcription, syllable alignment, pitch;
+│  │                         language: syllabification, pronunciation, rhyme suggestions.
+│  ├─ Wordrum.Layout/        Ruler geometry, text shaping + fitting, row assignment → CompiledScene. Uses Skia/HarfBuzz for text only.
+│  ├─ Wordrum.Rendering/     Frame evaluation + Skia painting, transitions, drum effects. Uses SkiaSharp, not Avalonia.
+│  ├─ Wordrum.Export/        Offscreen frame loop → IVideoEncoder.
+│  ├─ Wordrum.App/           Shared Avalonia UI: shell, screens, view models, timeline controls, editor overlays.
+│  ├─ Wordrum.Desktop/       Windows head (later macOS/Linux): NAudio, FFmpeg process, file system.
+│  └─ Wordrum.Browser/       WebAssembly head (Avalonia.Browser): Web Audio, WebCodecs, browser storage.
+└─ tests/
+   ├─ Wordrum.Core.Tests/     Tempo map, quantise/swing, commands, serialisation round-trips
+   ├─ Wordrum.Layout.Tests/   Row assignment and ruler geometry (golden tests)
+   └─ Wordrum.Analysis.Tests/ Synthetic click tracks / drum loops with known answers
+```
+
+Dependencies only point downwards:
+
+```
+Desktop / Browser ──► App ──► Export ──► Rendering ──► Layout ──► Core
+                        │                     ▲                    ▲
+                        ├──► Analysis ────────┼────────────────────┤
+                        └──► Audio ───────────┴────────────────────┘
+```
+
+The two heads are small. Each one implements the platform interfaces and starts the shared App.
+
+**Rename.** The project, namespace and folder are still called `rapdrumMAUI`, but the app no longer uses MAUI and the product is now Wordrum. Rename everything to `Wordrum.*` during the restructure in Phase 0, while the change is still cheap.
+
+**Libraries:**
+
+| Need | Choice | Notes |
+|---|---|---|
+| MVVM | CommunityToolkit.Mvvm | Replaces the hand-written `ViewModelBase`/`RelayCommand` |
+| DI | Microsoft.Extensions.DependencyInjection | Only at the App level |
+| Audio decode + video encode | Desktop: FFmpeg (bundled binary, used through pipes). Browser: Web Audio + WebCodecs (§2.1) | On desktop, FFmpeg is needed for export anyway, so it also handles decoding |
+| Playback | `IAudioOutput`: NAudio (WASAPI) on Windows, Web Audio in the browser | A miniaudio-based library later for macOS/Linux |
+| FFT | FftSharp or MathNet.Numerics | For the Analysis project |
+| Text shaping | SkiaSharp.HarfBuzz | Kerning, ligatures, clusters (§6.2) |
+| Pronunciation | CMUdict (bundled, ~3.5 MB text, BSD-style licence) | Phonemes + lexical stress for rhyme suggestions (§7) |
+| Serialisation | System.Text.Json (source-generated) | Versioned schema. Source generation also matters for the trimmed WebAssembly build |
+
+### 2.1 Platforms: Windows first, web as well
+
+**Can this structure run online? Yes.** Avalonia runs in the browser through WebAssembly (`Avalonia.Browser`), and SkiaSharp and HarfBuzz both have WebAssembly builds. That means Core, Layout, Rendering, Analysis and almost all of App can run in a browser tab unchanged. Anything that touches the operating system cannot: a native process (FFmpeg), native audio (NAudio) and the file system. Those sit behind interfaces, and each head provides its own implementation:
+
+| Service | Windows head | Browser head |
+|---|---|---|
+| `IAudioDecoder` | FFmpeg process → PCM | Web Audio `decodeAudioData` |
+| `IAudioOutput` + clock | NAudio (WASAPI) | Web Audio `AudioContext`; its `currentTime` is the master clock |
+| `IVideoEncoder` | FFmpeg process (ProRes, H.264) | WebCodecs `VideoEncoder` + a JavaScript mp4 muxer: H.264 mp4 only |
+| `IProjectStorage` | Folder or zip on disk | File System Access API where available (Chromium); otherwise import/export a zip, with the working copy in OPFS |
+| `ICacheStore` | `cache/` folder, memory-mapped | OPFS or IndexedDB |
+| `IBackgroundRunner` | Thread pool | Web Worker, or chunked work on the UI thread (see below) |
+| Fonts | Files on disk | Bundled, or uploaded and stored in the project |
+
+The same rule keeps macOS and Linux open: a future macOS head swaps NAudio for a miniaudio-based `IAudioOutput` and changes nothing else. **Starting with NAudio is fine, as long as nothing outside `Wordrum.Desktop` references it.**
+
+Things to watch on the web:
+
+- **Threads.** WebAssembly multithreading in .NET is still limited, and it needs cross-origin isolation headers from the web server. Analysis and compile must not assume a real background thread. Write them as chunked, resumable work that `IBackgroundRunner` can pause between chunks, so the page never freezes. This costs little if it's done from the start and is painful to retrofit.
+- **Speed.** .NET on WebAssembly is several times slower than native for DSP. AOT compilation and SIMD help. Analysing a full song may take tens of seconds instead of a few.
+- **Export is mp4 only.** The web version exports H.264 mp4 through WebCodecs, which is fast and hardware-accelerated. That covers the combined video, and the text-only and drums-only layers on a background colour (§9). ProRes is desktop-only. If transparent layers are wanted online later, there are two lighter options than ProRes: WebM (VP9) with alpha, which only some browsers can encode, or a zipped PNG sequence, which is slow and large but works everywhere. Neither is planned.
+- **Memory.** A browser tab gets a few GB at most. Decoded audio (a four-minute stereo song in float ≈ 85 MB) is fine.
+- **Licences for hosting.** Serving an FFmpeg build or model weights publicly means checking their licences (for example, an LGPL-only FFmpeg build).
+
+**Heavy jobs stay off the web.** Anything too heavy for a browser tab, ProRes export for now, is simply not offered there. If that ever changes, a server could run the desktop code for that one job behind the same interface (for example `IVideoEncoder`), but this isn't planned.
+
+**Plan:** develop on Windows, but add the Browser head in Phase 2 as a smoke test that builds and plays a verse. Code that won't work on the web is then caught while it is still cheap to change.
+
+---
+
+## 3. Time model (Core)
+
+### Ticks
+
+```csharp
+readonly record struct Tick(long Value);   // 960 PPQ
+```
+
+960 divides evenly into every grid the spec mentions: 16th = 240, 32nd = 120, 16th triplet = 160, 32nd triplet = 80, 64th = 60.
+
+The current code stores floats in beats. It also has `startN/startD` rationals in the JSON format. Both convert to ticks without loss.
+
+### TempoMap
+
+The tempo map is stored as **beat markers**, which work like warp markers:
+
+```
+TempoMap
+  BeatMarkers: [ { Index: int, Seconds: double, Source: Auto|Manual } ... ]            sorted, one per quarter-note beat
+  Meters:      [ { AtBeat: int, Numerator: 4, Denominator: 4, Source: Auto|Manual } ... ]  sorted, each one starts a bar
+```
+
+Tick 0 is beat marker 0, and ticks count quarter notes.
+
+- `SecondsAt(Tick)`: find the two markers around the tick and interpolate linearly. Past the last marker, continue at the last tempo.
+- `TickAt(seconds)`: the inverse.
+- `BarBeatAt(Tick)`: walks the meter anchors.
+
+**There is no separate "first downbeat".** Each `Meters` entry is a **downbeat anchor**: "the beat at marker `AtBeat` is beat 1 of a bar, and from here bars have `Numerator` beats". The first entry does the job of the first downbeat. A time signature change is just another entry.
+
+Anchors use a **beat index, not a bar number**, because the transcription is tied to the audio. If you correct the meter of an early section, later anchors stay on the same audio beat. With bar numbers, everything after the change would slide.
+
+Bars are derived by counting `Numerator` beats from each anchor until the next one. Two edge cases:
+
+- **The gap to the next anchor isn't a whole number of bars.** The last bar before the anchor is short, as happens when a beat drops out in production. The grid shows it as a short bar, and the UI warns and offers "make this a 2/4 bar", which inserts an anchor.
+- **Beats before the first anchor** are a pickup (bar 0), for a line that starts before the beat drops.
+
+`Denominator` only changes how bars are labelled and how the ruler subdivides. A 6/8 bar is 3 quarter-note beats (2880 ticks). In practice almost everything will be 4/4 with no changes.
+
+Tempo segments would also work, but a marker per beat is more general. It handles tempo changes, live-played drift and hand-corrected beats with the same data. It is also exactly what the beat tracker produces. A constant-tempo song is the special case where the markers are evenly spaced.
+
+### Quantisation
+
+```
+QuantizeGrid { Division: 16th|32nd|8th-triplet|16th-triplet|..., Swing: 0..1 }
+Tick Quantize(Tick t, QuantizeGrid g)
+```
+
+Swing delays every second grid step by `swing × stepTicks / 2` (or a similar curve). Each item keeps its **raw detected time in seconds** separately from its tick. That way the user can re-quantise with a different grid or swing without losing information.
+
+---
+
+## 4. Domain model (Core)
+
+Every entity has a stable ID (`readonly record struct SyllableId(int Value)`, and so on), allocated by the project.
+
+The current code identifies syllables by list index and keeps rhyme tags across edits by **matching text** (`MergeVerses`). That breaks as soon as the visualisation has to refer to lyrics.
+
+The model is made of **immutable records with immutable collections**. A song holds a few thousand syllables and hits at most, so this is cheap. Undo becomes a stack of snapshots, and the render thread can hold a snapshot without locks. It replaces the `Volatile`/`Interlocked` workarounds in the current renderer.
+
+```
+Project
+├─ Meta            { Name, SchemaVersion, RandomSeed }
+├─ Song
+│  ├─ Audio        { Path, ContentHash, DurationSeconds, SampleRate, Stems?: { Vocals?, Drums? } }
+│  ├─ TempoMap     (see §3)
+│  ├─ Sections     [ { Id, Name ("Verse 1"), Start: Tick, End: Tick, DisplayBreak: Continue|Clear } ]
+│  ├─ Lyrics
+│  │  └─ Phrases   [ { Id, Words: [Word] } ]
+│  │      Word     { Id, Text, Punctuation, Syllables: [Syllable] }
+│  │      Syllable { Id, Text, Onset: Tick, Duration: Tick, LeadIn: Tick,
+│  │                 SoundOverride?: SyllableSound, DetectedOnsetSeconds?, Source: Auto|Manual }
+│  │      SyllableSound { Onset: [Phoneme], Nucleus: Phoneme, Coda: [Phoneme], Stress: 0|1|2 }
+│  ├─ Rhymes       [ RhymeGroup { Id, Name, Members: [ { SyllableId, Source: Auto|Manual } ] } ]
+│  └─ Drums
+│     ├─ Kit       [ DrumVoice { Id, Name ("Kick"), Kind: Kick|Snare|HiHat|Custom, Colour, DetectionProfile? } ]
+│     └─ Hits      [ DrumHit { Id, VoiceId, At: Tick, Velocity, DetectedSeconds?, Source } ]
+│
+└─ Visualisation           (§5; refers to Song entities only by ID)
+```
+
+Notes:
+
+- **Phrase → Word → Syllable** is a real hierarchy, not flat syllables with a `ConnectToNext` flag. Row assignment works on words. Animation works on syllables. Clause and phrase boundaries guide line breaking.
+- **`LeadIn`** is the "entrance transition period" from the spec. The animation *style* belongs to the visualisation, but the spec lists the period as a timing property of the syllable, so it is stored here. Like `Duration`, it is filled in automatically when not set by hand.
+- **One project = one song.** A song can have several verses or other sections. They mark where each verse begins and ends in the audio, and an export renders one section or a custom range. `DisplayBreak = Clear` starts the section on an empty screen. `Continue` keeps scrolling the previous section's rows.
+- **Rhymes are a fact about the song, so they live in `Song`.** Which syllables rhyme is stored here; how a rhyme group *looks* is in `Visualisation.RhymeStyles` (§5). A group can therefore guide line breaking (§6.3) without being highlighted. Groups are suggested from the pronunciation dictionary (§7) as `Auto` members and can be edited freely by hand.
+- **Every syllable has a sound**: its onset consonants, its nucleus vowel and its coda consonants, plus stress. For example, *block* = onset /B L/, nucleus /AA/, coda /K/, stress 1. Phonemes use ARPAbet, CMUdict's symbol set. Rhyme matching compares the nucleus and coda (§7).
+  - By default the sound is **derived** from CMUdict when the project loads. The word's phonemes are split into syllables and matched to the spelling splits.
+  - **Every part can be edited by hand**: onset, nucleus, coda and stress. An edit is saved as `SoundOverride` on that syllable and always wins over the dictionary.
+  - The main reasons to override are slang, invented words, and a rapper bending a vowel to make a rhyme land.
+  - If the user's spelling split gives a different syllable count than the dictionary, the syllables that can't be matched are flagged for the user to fill in.
+- **Stems are optional.** Lyric alignment on a full mix is the hardest analysis problem (§7). An optional acapella or drum stem gives much better results and costs very little to support.
+
+**Glyphs are not stored in `project.json`.** Glyph IDs belong to one specific font file. If the font is swapped or updated, stored IDs silently point at the wrong shapes. The text stays the source of truth. The compile stage shapes it into glyphs (§6.2), keeps them in the `CompiledScene`, and can also save them in the cache (§7.2) so projects open faster. If you need per-glyph control, such as colouring one letter, animating letter by letter or nudging a glyph, store it as an override keyed by **character (grapheme cluster) index within the syllable**. That index survives a font change. The glyph shaped from that character is found through HarfBuzz's cluster mapping.
+
+---
+
+## 5. Visualisation model (Core)
+
+There is **one `Visualisation` per project**, and it covers the whole song. Differences between verses are made with keyframes at the section starts.
+
+It has two halves. The split exists so that aspect-ratio variants (§5.3) can share everything except the layout:
+
+- **Layout**: everything tied to the shape of the screen. That is the canvas, the ruler, and the row mode and pinned row of each word.
+- **Look**: everything else. That is typography, styles, transitions, rhyme styles, lyric display and drum display.
+
+```
+Visualisation
+├─ Layout
+│  ├─ Canvas       { Width, Height (any aspect; presets 1920×1080 and 1080×1920), Background }
+│  ├─ Ruler        (§5.2)
+│  └─ WordRows     Dictionary<WordId, { RowMode: Loop|Simple, RowChoice? }>      (only words the user changed)
+└─ Look
+   ├─ Typography
+   │  ├─ Fonts        [ FontRef { Id, Path, ContentHash, IsVariable, Axes } ]
+   │  ├─ Styles       [ LyricStyle { Id, Name, FontId, Size, Fill, Shadow, AxisFitting, MaxScaleX, ... } ]
+   │  └─ RhymeStyles  [ { RhymeGroupId, Colour, HighlightMode: Text|Descenders|Individual, Padding, Visible } ]
+   ├─ LyricDisplay
+   │  ├─ Tracks            ParamTracks (§5.1)
+   │  ├─ WordOverrides     Dictionary<WordId,     WordDisplay>     { StyleId?, OffsetX/Y }
+   │  └─ SyllableOverrides Dictionary<SyllableId, SyllableDisplay> { StyleId?, PreStyle?, ActiveStyle?, PostStyle?,
+   │                                                                Transition?, OffsetX/Y, GlyphOverrides? }
+   │                       (each value is fixed or keyframed; see §5.1)
+   └─ DrumDisplay
+      ├─ Tracks        ParamTracks (§5.1)
+      ├─ Mappings      [ { VoiceId, EffectPresetId, Anchor: ActiveRow|FixedY(y), Lifetime, Randomness } ]
+      └─ EffectPresets [ { Id, Kind: Flash|Shockwave|Particles|Shake|..., Params } ]
+```
+
+**Units.** `Canvas` is the design size, and an export can render it at any scale (for example, design at 1080p and export at 4K). Vertical lengths such as font size, row spacing and offsets are **fractions of canvas height**, so they look the same at any resolution. Horizontal positions come from the ruler (`beatPx = width / S`). Changing the aspect ratio therefore keeps text the same size and re-flows the rows. A 9:16 canvas has far less width per beat, so you would normally lower S along with it.
+
+**Resolving a property.** The renderer works out each value through a fixed cascade:
+
+`global defaults → global track at t → style preset → word override at t → syllable override at t`
+
+All of this is in one `Resolver` class. Nothing else reads raw overrides.
+
+**Derived vs stored.** Automatic *layout* choices are computed in the compile stage every time and **never written to the model**. These are which row a word sits on and the automatic ruler placement (§6.4). Only the user's own choices are stored: `RowChoice` and placement keyframes. So editing a syllable can reflow the nearby rows automatically. A "Pin layout" command turns the current automatic choices into stored ones for anyone who wants the layout frozen. Automatic *content* is different: analysis results and rhyme suggestions are stored and marked `Auto`, because the user wants to see them on the timeline and adjust them.
+
+### 5.1 What changes over time (and what doesn't)
+
+Not everything is keyframed. There are three kinds of visual property:
+
+| Kind | How it changes over time | Examples |
+|---|---|---|
+| **Definitions** | Not at all. Editing one changes it everywhere it is used | Fonts, `LyricStyle`s, rhyme colours, effect presets, canvas size |
+| **Tracks** (`ParamTrack`) | Keyframes at ticks | The ruler, which style or transition is active, aging fade, drum intensity |
+| **Element overrides** | Attached to one word or syllable. Each one is either a fixed value or **its own track** | Offsets, a one-off style, "this syllable turns gold at bar 24" |
+
+To change a definition partway through, a track switches *which* definition is used ("from bar 17, use style *Loud*"). The font inside a style is never keyframed. That keeps styles reusable and the number of tracks small.
+
+**This works for a single syllable as well as globally.** Any element override can be fixed or keyframed:
+
+```csharp
+abstract record Overridable<T>;
+record Fixed<T>(T Value) : Overridable<T>;
+record Tracked<T>(ParamTrack<T> Track, TimeBase Base) : Overridable<T>;  // Base: Song | SyllableOnset
+```
+
+- **Song time** puts keys at absolute ticks, for example "at bar 24 this syllable switches to style *Gold*".
+- **Syllable time** puts keys relative to the syllable's own onset, for example "one beat after it's sung, switch to *Faded*". These keys move with the syllable when its onset is edited, so they are usually the right choice for per-syllable effects.
+- **Phase styles** (`PreStyle`, `ActiveStyle`, `PostStyle`) cover the most common case, "looks different before, during and after it is sung", without any keyframes. They exist per syllable and as global tracks.
+- Selecting several syllables and adding a key adds it to all of them, in one undoable command.
+
+**What a per-syllable switch costs.** Switching to a style with a different font or size changes how the text fills the syllable. The compile stage fits the syllable once for each style it will use, and stores the results as *style segments* on its glyph run (§6.1). The evaluate stage picks the segment for the current time, and can cross-fade or morph at the switch. The syllable's **slot** (its position and width on the ruler) never changes, so the row layout around it stays put. A switch that only changes colour or shadow needs no refit at all.
+
+```csharp
+record Keyframe<T>(Tick At, T Value, Interp Interp);    // Step | Linear | EaseInOut | ...
+record ParamTrack<T>(ImmutableArray<Keyframe<T>> Keys);  // a single key at tick 0 = constant
+```
+
+The tracks:
+
+| Track | Value | Interpolation | Read |
+|---|---|---|---|
+| Ruler `ScreenWidth` S | beats | Step | per row |
+| Ruler `LoopWidth` L | beats | Step | per row |
+| Ruler `Placement` | 0..1 of width | Step or ease | per frame |
+| Ruler `VerticalPosition` | 0..1 of height | Step or ease | per frame |
+| Ruler `Subdivisions`, visibility, colour | enum, colour | Step / linear | per frame |
+| Lyric `StyleId` | style ref | Step | per row |
+| Lyric `SizeScale` | multiplier | Step | per row |
+| Lyric `RowSpacing` | fraction of height | Step or ease | per frame |
+| Lyric `PreState`, `PostState`, `Transition` | preset ref | Step | per syllable, at its onset |
+| Lyric `AgingFade` (rows of history kept, fade curve) | numbers | Linear | per frame |
+| Drum `Intensity` (per voice) | 0..1 | Linear | per hit |
+| Background colour | colour | Linear | per frame |
+
+**The "read per row" rule matters most.** Global tracks that change *layout* (S, L, style, size) are read once per row, at the row's start, so the whole row is laid out with one set of values. Otherwise one row could contain text fitted at two different beat widths. Properties that only move or recolour things are read every frame and can animate smoothly. When a layout property changes between two rows, the evaluate stage animates the change: the new row eases in and the ruler marks morph.
+
+Per-syllable style switches are the exception to "read per row". They are handled with style segments, as described above. Only animated transitions such as *Stretch* (§6.6) reshape text during playback, and only for the few syllables animating at that moment. Layout itself never changes per frame.
+
+### 5.2 The ruler: geometry
+
+The ruler is the centre of the display. A precise definition:
+
+| Parameter | Meaning | Today's equivalent |
+|---|---|---|
+| `ScreenWidth` S (beats) | how many beats span the screen width | `BarsPerRow × 4` |
+| `LoopWidth` L (beats) | how far back in time each row above is (usually 2 or 4) | `BarLoopExtent × 4` |
+| `Placement` (0..1 of width) | the screen x of the row's origin downbeat | crosshair X |
+| `Subdivisions` | which ticks to draw (8ths, 16ths, triplets) and their sizes | beat/bar grid lines |
+| `VerticalPosition` | where the ruler sits (lower third by default) | crosshair Y |
+
+Each of these is a `ParamTrack`, so the ruler can change across the song. **`ScreenWidth` and `LoopWidth` are only ever set by the user**; the program never writes keyframes for them. `Placement` is the one ruler property the program can choose automatically, wherever the user hasn't set it (§6.4).
+
+Rows are indexed by `k` within a section. Row `k` has an **origin beat** `o_k`, the beat drawn at the placement x:
+
+```
+o_0     = first downbeat of the section
+o_(k+1) = o_k + L_k                       (L_k, S_k = tracks read at o_k; constant L gives o_k = o_0 + k·L)
+x(b, k) = P_k·W + (b − o_k) · W / S_k      (W = canvas width)
+visible beats of row k:  [ o_k − P_k·S_k ,  o_k + (1 − P_k)·S_k )
+```
+
+`P_k` is the placement while row `k` is the active row, either from the user's keyframes or chosen automatically (§6.4). All visible rows are drawn with the *current* placement, so beats stay lined up vertically across rows. When the placement changes, the whole display slides sideways.
+
+A word from beat `b` to `b+len` can appear on every row whose visible range contains it fully. When S > L there are about `⌊(S − len)/L⌋ + 1` such **candidate rows**. That gives the **"2 viable rows"** behaviour from the spec:
+
+- **Loop mode:** the word is drawn on every candidate row.
+- **Simple mode:** the word is drawn only on its `RowChoice`.
+
+One ruler mark at x covers every beat that is equal modulo L. With L = 2 in 4/4, a single mark stands for beats 1 and 3. The ruler labels its marks that way.
+
+`VerseRendererByPosition` already does this (rows move up by `lineHeight` and right by `barWidth`), so its maths carries over. The difference is that it becomes an explicit, testable `RulerGeometry` class instead of being spread through the paint loop.
+
+**Ruler adjustments.** Later lines can land at new positions in the bar. Wherever the user hasn't set a placement, the layout picks one for each row so the active row's lyrics sit well on screen, and it moves the placement as rarely as possible (§6.4).
+
+### 5.3 Aspect-ratio variants
+
+**"Create variant…"** (for example, "New 9:16 variant") makes a **new project** with these contents:
+
+- **Copied:** the whole `Song` (beat grid, sections, lyrics, sounds, alignment, rhymes, drums), the whole `Look`, the fonts, and the audio (copied or referenced).
+- **New:** the `Layout`. It gets the new canvas size and a starting ruler with S scaled to the new width and rounded to whole beats. `LoopWidth` keyframes are copied unchanged, and the user can change them for the variant. Pinned row choices and placement keyframes are cleared, because they rarely suit a different shape. The row assigner and automatic placement then give a first layout to adjust.
+
+After that, the two projects are independent. Fixing an onset in one doesn't reach the other. To keep them in step:
+
+- `Meta.VariantOf` records the source project (path + project ID).
+- **"Pull changes from source"** copies the source's `Song`, and optionally its `Look`, into the variant and keeps the variant's own `Layout`. Everything is keyed by stable IDs, so the variant's layout still lines up. Pinned rows that point at deleted words are dropped and listed.
+
+---
+
+## 6. Display engine (Layout + Rendering)
+
+The engine has two stages.
+
+- **Compile** is slow and runs only when the model changes. It turns the project into a `CompiledScene`: everything about the display that does *not* depend on the current time.
+- **Evaluate** runs every frame. It takes the scene and a time and produces a `FrameDescription`, which a simple painter draws.
+
+```
+   Project snapshot (immutable)
+            │
+   ┌────────▼───────────────────────────┐  background thread; each piece cached (§6.5)
+   │ Compile (Wordrum.Layout)           │
+   │  1. Timing       ticks → seconds   │
+   │  2. Row grid     ruler tracks → rows
+   │  3. Shape + fit  words → glyph runs│
+   │  4. RowAssigner  words → rows + auto placement
+   │  5. Assemble     bands, drum events, scroll curve, time index
+   │  → CompiledScene                   │
+   └────────┬───────────────────────────┘
+            │  swapped in atomically; the preview keeps drawing the old scene until then
+   ┌────────▼───────────────────────────┐  every frame
+   │ Evaluate (Wordrum.Rendering)       │  pure f(scene, tracks, t)
+   │  → FrameDescription                │
+   └────────┬───────────────────────────┘
+   ┌────────▼───────────────────────────┐
+   │ Paint (Skia)                       │  draws the FrameDescription, layer by layer
+   └────────────────────────────────────┘
+```
+
+### 6.1 What compile produces
+
+```csharp
+sealed record CompiledScene(
+    SceneTiming   Timing,       // every syllable/hit time in seconds, tempo map already applied
+    CompiledRow[] Rows,         // the row grid for the whole song
+    GlyphRun[]    Runs,         // every drawn copy of every syllable
+    RhymeBand[]   RhymeBands,   // highlight shapes, already merged
+    DrumEvent[]   DrumEvents,   // sorted by time
+    ScrollCurve   Scroll,       // vertical scroll as a function of time
+    TimeIndex     Index,        // lookups: "what is visible at t?"
+    LayoutIssue[] Issues);      // words that don't fit, etc.; shown in the editor
+```
+
+| Piece | Contents | Why precompute |
+|---|---|---|
+| `SceneTiming` | Per syllable: `LeadInStart`, `Onset`, `End` in seconds. Per hit: seconds | Evaluate never converts ticks |
+| `CompiledRow` | `Index`, `SectionId`, `OriginBeat`, `S`, `L`, `Placement`, `BeatPx`, `StyleId`, `SizeScale`, `BaselineY` (in scroll space), `ActiveFrom`/`ActiveTo` in seconds | The values read per row (§5.1) are fixed here |
+| `GlyphRun` | `SyllableId`, `WordId`, `Row`, the slot (`X` and `Width` in canvas units within the row), `RhymeGroupId`, offsets, and one or more **style segments**. Each segment has a time range, a style, a typeface key (font + `wght` + `wdth`), size, `ScaleX`, glyph IDs, glyph positions, clusters (glyph → character), ink bounds and a ready-made `SKTextBlob` | All text work happens once. A loop-mode word has one run per row it appears on. Most runs have a single segment; per-syllable style switches (§5.1) add more |
+| `RhymeBand` | Rects per row (one band for `Text`/`Descenders`, one per glyph for `Individual`), colour, the runs it belongs to | Bands fade in with their syllables. This replaces the static rhyme cache |
+| `DrumEvent` | `Seconds`, `HitId`, `VoiceId`, velocity, preset, anchor, seed, intensity | Evaluate only does a range lookup |
+| `ScrollCurve` | For each row: when it becomes the active row, and the scroll value that puts it in the active position | Seeking anywhere is O(log n) |
+| `TimeIndex` | Runs sorted by onset; row active intervals | Finding what is visible is a binary search, not a scan |
+
+A three-minute verse has around 1,500 syllables, so a few thousand runs. The whole scene is a few MB at most.
+
+**What evaluate produces.** A `FrameDescription` is a flat list of draw items in layer order:
+
+- glyph runs, each with its final transform (placement, scroll, offsets, transition scale), colour, alpha and clip (for wipes)
+- ruler marks
+- rhyme bands with alpha
+- drum-effect primitives
+
+It also carries the hit-test regions, keyed by ID. Painting is a plain loop over the list. Each item knows its layer, so a text-only or drums-only export just filters the list.
+
+### 6.2 Text shaping and fitting
+
+- **`TextFitter`** is today's `VerseTextStyler` and `FontTypefaceConfiguration`, ported. It keeps the variable-font axis fitting and the typeface cache.
+- **Shaping uses HarfBuzz.** Today's code maps one character to one glyph with `GetGlyphs`. HarfBuzz adds kerning, ligatures and correct handling of combining characters.
+- **It shapes the whole word, then splits the result into syllables using the cluster map.** Shaping each syllable on its own would lose the kerning across syllable boundaries. Each syllable is then fitted to its own slot (ScaleX, `wght`/`wdth`) and reshaped at its own axis values. The spacing at each boundary is kept from the whole-word pass.
+- **It works per style.** Each `LyricStyle` can turn axis fitting on or off and set its own scale cap. Fonts without variable axes fall back to ScaleX only.
+- **Results are cached** by word text, font, style and syllable slot widths. Moving one syllable refits one word, not the whole verse.
+
+### 6.3 The row assigner
+
+**The problem.** Each word in *simple* mode goes on exactly one of its candidate rows (§5.2), and those choices decide where the visual lines break. The goal is to:
+
+- break where a listener hears a line end: end rhymes, punctuation, phrase ends and clause starts
+- never break inside a tight pair like "the | block"
+- keep rows reasonably full and neatly aligned
+
+**Inputs**, per section:
+
+- Words `w_1 … w_n` in time order. Each has a beat span `[b_i, e_i)`, from its first syllable's onset to its last syllable's end.
+- The row grid, which gives each word a set of candidate rows `K_i`. Rows only move forward in time, so `K_i` is a contiguous range: usually 1–2 rows, more when S is much larger than L.
+- Rhyme groups, phrases and punctuation.
+- Manual choices. A pinned `RowChoice` narrows `K_i` to that one row, and the assigner fills in the other words around it.
+- Loop-mode words are left out, because they are drawn on every candidate row anyway.
+
+**Constraint.** Row numbers never go backwards: `r_(i+1) ≥ r_i`. Choosing rows is then the same as choosing where the line breaks go.
+
+**Algorithm.** It uses dynamic programming over *segments*, as in Knuth–Plass line breaking. A segment is a run of consecutive words that share a row.
+
+```
+best[i][r] = lowest cost of placing w_1..w_i, where w_i is the last word on row r
+
+best[i][r] = min over j < i, r' < r:
+                 best[j][r'] + rowCost(w_(j+1)..w_i on row r) + skipCost(r' → r)
+             where every word j+1..i has r among its candidate rows
+```
+
+Backtracking gives the segments and their rows. A segment can hold at most the words that fit in S beats (about 16), and each `K_i` is tiny, so this is roughly `n × 16 × 4` steps. That takes microseconds, so it can run on every compile.
+
+**`rowCost`** is the sum of the terms below. The weights live in one `RowCostWeights` record so they can be tuned.
+
+| Term | Effect |
+|---|---|
+| Break after the row's last word | **Reward** if the word ends a phrase (strong), ends a sentence with `. ! ?` (strong), has a comma or dash (medium), or is an **end rhyme** (strong). Also a medium reward if the next word opens a clause: *and, but, so, 'cause, when, if, while, that, who…* |
+| Clinging last word | **Penalty** for ending a row on *the, a, my, your, to, of, in, on, with, I'm…* |
+| End rhyme not at a row end | **Penalty** when a word that ends a rhyme run sits mid-row even though a break was possible |
+| Fill | **Penalty** that grows as the row's span falls below about L beats, plus an extra penalty for a one-word orphan row |
+| Edges | **Penalty** for words closer than a margin to the left or right screen edge |
+| Consistency | Small **penalty** when a row starts at a very different beat in the loop than the row before it. This keeps left edges looking aligned |
+| `skipCost` | **Penalty** for leaving a row empty, unless a rest in the vocals explains it |
+
+**What counts as an "end rhyme".** The word's last stressed syllable belongs to a rhyme group in `Song.Rhymes`, whether suggested by the dictionary or set by hand, and the rhyme run stops there: the next syllable does not continue the same group. A multi-syllable rhyme therefore breaks after its last syllable.
+
+**Example.** S = 8, L = 4 and placement 0, so row `k` shows beats `[4k, 4k+8)`:
+
+```
+word   beats      candidate rows
+Back   4.0–4.5    0, 1
+on     4.5–5.0    0, 1
+the    5.0–5.25   0, 1
+block  5.5–6.5    0, 1      ← rhymes with "clock" later
+with   8.0–8.5    1, 2
+the    8.5–8.75   1, 2
+same   9.0–9.5    1, 2
+old    9.5–10.0   1, 2
+crew   10.0–11.0  1, 2      ← phrase end, rhymes with "through"
+```
+
+There are two sensible layouts:
+
+- **One row:** the whole phrase on row 1, "Back on the block with the same old crew". This scores better on fill.
+- **Break after *block*:** "Back on the block" on row 0, then "with the same old crew" on row 1 or 2. This earns the end-rhyme reward and the reward for *with* starting a clause.
+
+The weights decide between them. If the user disagrees, pinning the row of a single word is enough to flip the result.
+
+**When nothing fits.** A word can be longer than the screen, or have no candidate row because of where the ruler is. The word is then split across rows at a syllable boundary, and a `LayoutIssue` is shown in the editor so the user can adjust S or L there.
+
+### 6.4 Automatic placement
+
+**What it's for.** The spec asks for the ruler to adjust across the song so that the lyric currently animating always displays well on the active row. Lines start at different points in the bar and have different lengths. With one fixed placement, some lines would start too close to the right edge or run off it. Shifting the placement, which slides where the downbeat lands on screen, fixes this without changing the rhythm grid.
+
+**Who controls what:**
+
+| Ruler property | Set by |
+|---|---|
+| `ScreenWidth` S | User only (keyframes) |
+| `LoopWidth` L | User only (keyframes) |
+| `Placement` | User keyframes where given; chosen automatically everywhere else |
+| `Subdivisions`, `VerticalPosition`, colours | User only |
+
+So the user gives S and L keyframes, adds placement keyframes only where they want a specific position, and the program works out the rest.
+
+**How it's chosen.** Placement is chosen *together with* the row choices, in the same dynamic programme as §6.3. The two depend on each other: placement decides which rows a word can go on, and the rows decide which placement is best. Each row gets a placement `p` from a small set of options, about 10 positions aligned to half beats. The state becomes (word, row, placement):
+
+```
+best[i][r][p] = min over j < i, r' < r, p':
+                    best[j][r'][p'] + rowCost(w_(j+1)..w_i on row r at placement p)
+                                    + skipCost(r' → r) + moveCost(p' → p)
+```
+
+- **`rowCost`** is the same as in §6.3, with row `r`'s visible range worked out from `p`. The edge penalty is what pushes the solver towards a placement that keeps the active row's words away from the screen edges.
+- **`moveCost`** is zero when the placement stays the same. Otherwise it is a fixed cost plus a cost proportional to the distance. Every slide is visually disruptive, so the placement only moves when that clearly helps, and small moves are preferred.
+- **User keyframes win.** A row covered by a user placement keyframe has only that one placement option, the same way a pinned row choice works.
+- **Cost.** With about 10 placement options this is still only a few million cheap steps for a whole song, which takes milliseconds. It runs on every compile, along with the row assigner.
+
+**Derived, not stored.** Automatic placements are recalculated on every compile and never written to the model, just like automatic row choices (§5). The timeline shows them on the placement lane as ghost keyframes. Dragging one, or using "Pin layout", turns it into a real keyframe owned by the user.
+
+**What it looks like.** When the next row becomes active with a different placement, the whole display slides sideways with an ease. The ease length is configurable, about one beat by default, and it is timed to finish before that row's first syllable starts its lead-in. Older rows slide too, and a word up there may move partly off-screen, where the aging fade takes care of it.
+
+### 6.5 Caching and invalidation
+
+Each compile piece is cached and keyed by the parts of the model it reads, using the `ChangeScope` from §8:
+
+| Piece | Rebuilt when these change |
+|---|---|
+| Timing | Tempo map, lyric timing, drum hits |
+| Row grid | Ruler, style and size tracks; sections |
+| Shaping | Word text, fonts, styles |
+| Fitting | Shaping, syllable durations, `BeatPx` |
+| Row assignment + auto placement | Fitting, rhymes, phrases, row overrides, ruler tracks |
+| Rhyme bands | Glyph runs, rhyme styles |
+| Drum events | Drum hits, drum mappings |
+
+Compile runs on a background thread. The preview keeps drawing the previous scene until the new one is ready, so editing during playback doesn't stutter.
+
+### 6.6 Per-frame components
+
+- **Transitions** run over a span the user picks: the lead-in, the syllable's duration, or both.
+
+  ```csharp
+  interface ITransition
+  {
+      // progress runs 0 → 1 across the span. SyllableVisual holds per-glyph alpha, colour and transform
+      // (found through the cluster map, §6.2), and transitions can add extra primitives such as rectangles.
+      void Apply(ref SyllableVisual v, float progress, in TransitionContext ctx);
+  }
+  ```
+
+  | Preset | What it does |
+  |---|---|
+  | Fade | Alpha 0 → 1 |
+  | Wipe (karaoke) | A clip edge moves left to right across the syllable |
+  | **Stretch** | The syllable starts narrow at its onset and grows over its duration until it reaches its full fitted width. Its left edge stays fixed, so the right edge follows the playhead. With a variable font it widens the `wdth` axis first and scales horizontally only for the rest, which looks better than pure scaling. Options: starting width (0–100 %), easing, and whether the height grows too |
+  | **Typewriter** | Characters appear one at a time across the span, timed evenly or in proportion to glyph width. A **cursor rectangle** covers the character currently being typed in. Its colour, alpha, padding and fade are configurable, and it uses the rhyme colour by default. Optionally, a block cursor waits just after the last typed character during gaps |
+  | Pop / scale, slide-up, colour fill | As named |
+
+  - `PreState` might be hidden, greyed out, or greyed with a "loose" layout that is not yet snapped to the ruler.
+  - `PostState` and `AgingFade` control how old rows fade out as they get older.
+  - Stretch reshapes text during playback, but only for the syllables stretching at that moment, and the typeface cache's axis rounding keeps this cheap.
+- **Drum effects** implement `IDrumEffect`, and each preset kind is a separate class.
+  - Randomness comes from `Random(Hash(project.Seed, hit.Id))`. The same hit therefore always looks the same, in the preview, while scrubbing and in the export.
+  - Lifetime is short (about 100–400 ms), as the spec asks.
+- **Coordinates.** Everything is laid out in canvas units (§5). The preview and the export scale those to their real pixel size, so what you see in the editor is what you export.
+
+### 6.7 Editor overlays
+
+`FrameDescription` also returns hit-test rectangles keyed by entity ID. The App draws its own overlays on top: selection outlines, onset/length handles on syllables, ruler handles and drum anchors. Hit testing uses those rectangles, so the renderer does not need to know the editor exists. Today `VerseEditorUI` and the renderer are tightly coupled; this removes that.
+
+---
+
+## 7. Analysis (Wordrum.Analysis)
+
+Everything runs locally, with no external AI APIs. Each analyser is a background `Task` that reports progress and supports cancellation. It returns a **proposal**. The App applies the proposal as one undoable command, which replaces `Auto` items and leaves `Manual` ones alone.
+
+| Task | Approach | Difficulty |
+|---|---|---|
+| **Waveform display** | Min/max peak pyramid at several zoom levels | Easy |
+| **Onset envelope** | STFT → spectral flux, split into bands (low/mid/high, plus a vocal band) | Easy |
+| **Tempo + beats** | Autocorrelation/comb-filter tempo estimate → dynamic-programming beat tracker (Ellis 2007) → beat markers. The downbeat comes from the low-band (kick) energy pattern, and the user confirms it | Medium |
+| **Drum transcription** | Start with band-limited onset picking: kick below about 150 Hz, snare about 150 Hz–2 kHz plus noise, hats above 6 kHz. Better: NMF with fixed per-voice spectral templates, which the user can refine from example hits. New custom voices get templates from example hits the user selects | Medium–Hard |
+| **Syllabification** | Syllable count from CMUdict (one per vowel phoneme), with hyphenation patterns (TeX/Hunspell style) to place the split in the spelling. The user corrects splits in the lyric editor | Easy |
+| **Pronunciation + rhyme suggestions** | Look up each word in CMUdict to get phonemes and lexical stress. Words it doesn't know (slang) get simple letter-to-sound rules and are flagged for the user to check. A syllable's **rhyme key** is its vowel plus the consonants after it. Syllables whose keys match within a window of a few bars are suggested as a group, and so are syllables whose stressed vowels match (assonance or slant rhymes, which are very common in rap). Consecutive matches form multi-syllable rhymes. Suggestions are `Auto` members, and the user can add, remove, merge or split groups | Medium |
+| **Syllable onsets** | Onset detection on the vocal signal → dynamic-programming alignment of the syllable sequence to onset candidates. Alignment is limited to each phrase window the user marked, and grid positions are preferred. Length = gap to the next onset (capped). LeadIn = a default based on tempo | **Hard on a full mix** |
+| **Pitch** | f0 contour of the vocal (YIN/pYIN) with voicing confidence. This can suggest vertical offsets, since the spec ties vertical offset to relative pitch | Medium (needs a clean vocal) |
+
+**Risk: syllable alignment on a full mix.** Drums and bass produce strong onsets that are not vocals. A clean vocal fixes this, and a clean drum stem makes drum transcription far more accurate too.
+
+**Plan:** stem import (§7.1). Any external separator works, and stems are always optional. For tracks with no stems, mix-only heuristics remain as the last resort: mid-band onsets with the detected drum hits removed.
+
+### 7.1 Stems
+
+The Project stage accepts an acapella and/or a drum stem next to the mix. Stems from any external separator work, such as UVR, or Demucs run by hand. Each stem is checked for length and offset against the mix, with automatic alignment by cross-correlation in case the separator padded the start. This costs almost nothing and gives the best accuracy.
+
+**A built-in separator is out of scope for now.** If it comes back later, the earlier estimate was medium difficulty: an ONNX export of Demucs (`htdemucs`, which separates drums and vocals in one pass), roughly one to three weeks of work for Windows, and an optional model download of about 80–200 MB. It would slot in as one more analysis step that writes stems to the cache, without changing anything else in this plan.
+
+### 7.2 The analysis cache
+
+The cache holds the **expensive intermediate results** of analysis, so that re-running a detector with a new threshold or opening the project again is instant. Sizes below are for a four-minute song.
+
+| Artifact | Contents | Approx. size | Used by |
+|---|---|---|---|
+| Waveform peaks | Min/max (+RMS) per channel at 128, 512, 2048 and 8192 samples per bin | 1–2 MB | Waveform lanes at any zoom |
+| Mel spectrogram | 128 mel bands, ~11.6 ms hop (512 samples at 44.1 kHz), float16 | ~5 MB | Optional spectrogram lane; drum NMF; re-running detectors without another STFT |
+| Onset envelopes | Spectral flux for the full band, low, mid, high and vocal bands | ~0.5 MB | Beat tracker; drum and syllable detectors |
+| Onset candidates | Peak-picked onsets per band: time and strength | Small | Instant re-thresholding when the user moves a sensitivity slider |
+| Tempo analysis | Tempogram; ranked tempo candidates, including half and double tempo; raw beat times with confidence; downbeat phase scores | Small | "Try half/double tempo" and moving the downbeat without re-analysing |
+| Drum activations | Per-voice NMF activation curves; raw hits with confidence, before quantisation | ~1 MB | Re-detecting with new thresholds or templates; confidence shading in the drum grid |
+| Pitch track | Vocal f0 contour + voicing confidence | Small | Vertical offset suggestions |
+| Alignment candidates | Per syllable: ranked onset candidates with scores | Small | Jumping a syllable to its next-best onset with one click |
+| Shaped glyphs (optional) | Per word and font hash: glyph IDs, advances, clusters | Small | Faster project open (§6.2) |
+
+Rules:
+
+- **Every artifact is keyed by what it was computed from**: the content hash of its inputs (audio or stem), a hash of its parameters, and the algorithm version. When anything changes, the old entry simply stops matching and is cleaned up later. Nothing has to be invalidated by hand.
+- **The cache never holds a user decision.** Accepted proposals live in `project.json`. Deleting the cache folder costs only recomputation time.
+- **Decoded audio is not cached.** FFmpeg decodes a four-minute mp3 in about a second.
+- **Format:** `cache/manifest.json` lists the entries. Each artifact is a binary file with a short header (magic, version, data type, shape) followed by a little-endian array. The peaks file is memory-mapped.
+- The cache is left out when a project is zipped for sharing, unless the user asks to include it.
+
+---
+
+## 8. App (Wordrum.App)
+
+### Shell and workflow
+
+The app is a single window with a stage selector, either a left rail or tabs. The stages follow the workflow but can be visited in any order:
+
+| Stage | Purpose | Main surface |
+|---|---|---|
+| **Project** | New/open project, import mp3 (+ optional vocal/drum stems), import lyrics text, create variant (§5.3) | Forms |
+| **Beat grid** | Run beat tracking, drag beat markers, set downbeat/time signature, mark verse sections | Timeline: waveform lane + beat lane + section lane |
+| **Lyrics** | Edit text, syllable splits, phrase boundaries, syllable sounds (onset/nucleus/coda/stress) | Text editor with syllable chips and phoneme chips, plus a phrase list |
+| **Alignment** | Run onset alignment, then drag syllable onset/length/lead-in | Timeline: waveform + syllable lane |
+| **Drums** | DAW-style grid: per-voice lanes, quantise mode + swing, add/remove voices and hits | Timeline: waveform + drum lanes (piano-roll grid) |
+| **Verse editor** | The main design screen (below) | Display preview + inspector + scrubber |
+| **Export** | Range, resolution, fps, layers, output path, progress | Forms + progress |
+
+### One shared timeline control
+
+The Beat grid, Alignment, Drums and Verse editor scrubber stages are all *time-on-x with lanes*. Build **one** `TimelineView` control:
+
+- shared zoom, scroll and playhead, with the beat grid behind
+- pluggable `ITimelineLane` implementations: `WaveformLane`, `BeatMarkerLane`, `SectionLane`, `SyllableLane`, `DrumLane`, `KeyframeLane` (for visualisation parameter tracks)
+- snapping driven by the current `QuantizeGrid`
+
+Writing it once instead of four times is probably the biggest saving in the UI work.
+
+### Verse editor layout (from the spec)
+
+```
+┌──────────────┬───────────────────────────────────────────┐
+│ Mode: [Lyrics│ Drums │ Ruler │ General]                  │
+│──────────────│                                           │
+│ Inspector    │        Verse display preview              │
+│ (context-    │        + editor overlays for the mode     │
+│  sensitive   │                                           │
+│  to mode and │                                           │
+│  selection)  │                                           │
+├──────────────┴───────────────────────────────────────────┤
+│ Transport ▶ ■  |  TimelineView: waveform, keyframe lanes, playhead │
+└──────────────────────────────────────────────────────────┘
+```
+
+- **Lyrics mode.** Select syllables or words on the preview. Drag to change onset and length. Split or merge syllables. The inspector sets rhyme group, style, transition, row mode and row choice.
+- **Drums mode.** Select a voice to edit its effect preset, anchor and randomness. A button opens the Drums stage.
+- **Ruler mode.** Drag the placement, loop width and screen width handles. Each change creates a keyframe at the playhead.
+- **General.** Background, default fonts and sizes, typography defaults.
+
+### Playback
+
+A `Transport` service owns the play/pause/seek state. **The audio clock is the master.** The preview calls `TopLevel.RequestAnimationFrame` and reads `Transport.CurrentSeconds` each frame, and the renderer evaluates at that time. Scrubbing just sets the time.
+
+### State, commands, undo
+
+```
+ProjectSession
+  Current: Project                       (immutable snapshot)
+  Execute(IEditCommand cmd)              → new snapshot, push undo, raise Changed(ChangeScope)
+  Undo() / Redo()
+  ChangeScope: TempoMap | Lyrics | Drums | Visualisation.Ruler | ...   (lets caches invalidate only what is needed)
+```
+
+View models read from `ProjectSession.Current` and call `Execute`. Commands are small and named (`MoveSyllableOnset`, `SetRowChoice`, `AddRulerKeyframe`, `ApplyAnalysisProposal`, …). That makes the undo menu readable ("Undo Move Onset") and keeps every edit easy to find.
+
+### Persistence
+
+A `.wordrum` project is a folder, or optionally a zip:
+
+```
+MySong.wordrum/
+  project.json          versioned schema (SchemaVersion + migrations)
+  audio/                copied source audio + stems (or references, user choice)
+  cache/                analysis cache (§7.2; safe to delete)
+```
+
+---
+
+## 9. Export (Wordrum.Export)
+
+1. Create an offscreen `SKSurface` at the output resolution.
+2. For frame n, set `t = rangeStart + n / fps`, then evaluate and paint. This calls the same Rendering code as the preview.
+3. Pipe raw BGRA frames to the stdin of `ffmpeg -f rawvideo …`, and mux the audio for the range.
+
+**Size and frame rate.** Any width × height. The canvas (§5) sets the aspect ratio, and the export picks a resolution at that aspect. Presets are 1920×1080 (16:9) and 1080×1920 (9:16). The frame rate is 30 or 60 fps.
+
+**Range.** One section, several sections, or a custom range on the timeline.
+
+**Layers:** text only, drums only, or both, as the spec asks.
+
+| Format | Alpha | Notes |
+|---|---|---|
+| **ProRes 4444 `.mov`** (default) | Yes | Imports into every editor. Files are large, roughly 2–3 GB per minute at 1080p30 |
+| **H.264 mp4 on a background colour** (option) | No | The user picks the colour: black for Add/Screen blending, or a key colour such as green for chroma keying. Files are small |
+
+The audio is muxed into either format unless the user switches it off, which is useful for layer exports headed to an editor that already has the track.
+
+The steps above describe the desktop path. **The web version exports H.264 mp4 only**, through WebCodecs: the combined video, plus the text-only and drums-only layers on a background colour. ProRes is desktop-only (§2.1).
+
+---
+
+## 10. What happens to the current code
+
+### Keep (port into the new structure)
+
+| Current | Becomes | Notes |
+|---|---|---|
+| `FontTypefaceConfiguration` | `Layout/Text/VariableFontFitter` | Axis-fitting curve and typeface cache kept almost unchanged |
+| `VerseTextStyler` (fitting core) | `Layout/Text/TextFitter` | Word-group fitting kept; push/FULL tag logic replaced (below) |
+| `VerseRendererByPosition` maths | `Layout/Ruler/RulerGeometry` | The row-loop/upshift geometry is the ruler, made explicit and testable |
+| `VerseRhymePainter` vertical modes | `Rendering/RhymeHighlightPainter` | Logic kept; the static cache is dropped (the compile stage caches instead) |
+| `VerseCanvas` Skia-lease draw op | `App/Controls/DisplayPreview` | Same `ICustomDrawOperation` pattern, now driven by `RequestAnimationFrame` |
+| `Diagnostics/DebugOutput` + Debug tab | `App/Diagnostics` | As is |
+| `VerseJsonParse` | `Core/Import/LegacyJsonImporter` | **Temporarily**, so existing verse files can drive the new renderer before analysis exists. Delete once alignment works |
+| `Resources/Fonts/RobotoVariable.ttf` | Default font | |
+
+### Remove
+
+| Current | Why | Replaced by |
+|---|---|---|
+| `Syllable` / `VerseStream` (tags as `(string, float)` tuples) | Untyped, indexed by position, no word/phrase level | Typed `Song.Lyrics` with stable IDs |
+| Tag vocabulary `R`, `G`, `PL`/`PR`, `PNL`, `FULL`, `S`, `MUTE`, `ADLIB` | Stringly typed | `R` → membership in `Song.Rhymes`; `G` → word-level fitting; `PL`/`PR` → `OffsetX` (microtiming); `FULL` → `LyricStyle.MaxScaleX`; the rest dropped or made real fields if needed |
+| `VerseTextParse` tagged DSL + `MergeVerses` | Timing typed into text is replaced by audio alignment; text matching is replaced by IDs | Lyrics stage + Alignment stage. The `-`/space convention can live on as the syllable-split syntax in the lyric editor |
+| `VerseDocument`, `VerseRenderState` | Ad-hoc shared hub with events and in-place mutation | `ProjectSession` |
+| `VerseRenderSettings` (flat global settings) | Can't change over time or per element | `Visualisation` + `ParamTrack`s |
+| `VerseRenderer` hierarchy + `VerseRendererSimple` ("byRows") | Two layout modes in a class hierarchy; byRows is the S = L special case of the ruler | Compile/evaluate pipeline |
+| `VerseEditorUI` | Changes the model directly; mixes hover animation, hit testing and editing | Mode-specific overlay handlers that issue commands |
+| `stress` typeface mode / `IsStressed` | Stress was a manual flag | Stress from the syllable's sound (dictionary, or `SoundOverride.Stress` when wrong); a "stressed" `LyricStyle` can use it |
+| `SyllableLimit`, crosshair-as-playhead | Debug stand-ins for time | `Transport` time |
+| `VerseDisplayViewModel` | One VM with every setting | Per-stage VMs + inspector VMs |
+| `Mvvm/ViewModelBase` | Hand-written | CommunityToolkit.Mvvm |
+| `Docs/plan.txt`, `Docs/drrum.txt` | Superseded / empty | This document |
+
+---
+
+## 11. Phased roadmap
+
+Each phase ends with something that runs.
+
+**Phase 0 notes (done 2026-11-15).**
+- `Wordrum.Analysis`, `Wordrum.Layout` and `Wordrum.Rendering` are created in the phases that first need them, rather than as empty projects now.
+- The platform interfaces exist now. Their Windows implementations arrive with the features that use them: audio and the background runner in Phase 1, the video encoder in Phase 3. `FolderProjectStorage` is the exception, because save/load was part of Phase 0.
+- The old verse display still runs from `Wordrum.App/Legacy` until Phase 2 replaces it. The order puts the **primary output (the display) early**, so the risky parts — the visual design and the layout maths — are proven before the analysis work.
+
+| Phase | Deliverable | Contents |
+|---|---|---|
+| **0. Foundation** ✅ | Same app, new skeleton | Rename to Wordrum; split into projects, including the `Desktop` head and the platform interfaces (§2.1); Core model + ticks + `TempoMap`; `ProjectSession` + commands/undo; `.wordrum` save/load; legacy JSON importer; test projects |
+| **1. Audio + beat grid (manual)** | Load mp3, see waveform, play, place beats | FFmpeg decode, peak pyramid, `Transport`, `TimelineView` with waveform/beat/section lanes, tap-tempo + drag markers |
+| **2. Display engine v1** | A verse plays back in sync | `RulerGeometry`, ported `TextFitter`, simple row choice, scroll, 2–3 transitions, rhyme highlights; driven by legacy-imported syllables + manual beat grid. **`Browser` head smoke test**: the same verse plays in a browser tab |
+| **3. Export v1** | mp4 out | Offscreen frame loop → FFmpeg, combined layer with audio. Done early to prove that the renderer gives identical results every time |
+| **4. Lyrics + manual alignment** | New songs without legacy JSON | Lyrics stage (syllabification, phrases, editable syllable sounds), stem import, `SyllableLane` with onset/length/lead-in editing |
+| **5. Verse editor** | The main design screen | Mode switching, inspectors, overlays, `ParamTrack` keyframes + `KeyframeLane`, per-syllable tracks and phase styles, styles, fonts, manual rhyme group editing, row mode/choice, Stretch and Typewriter transitions, create variant |
+| **6. Drums** | Drum lanes + visual effects | Kit/voices, DAW grid, quantise + swing, effect presets with seeded randomness, drum layer export (ProRes/PNG alpha) |
+| **7. Analysis** | Automatic first pass | Beat tracking, drum transcription, syllable alignment (stem first), CMUdict pronunciation + rhyme suggestions, pitch track; all as proposals |
+| **8. Automatic layout** | Good defaults with no manual layout work | `RowAssigner` dynamic programming (rhymes/clauses) with automatic placement (§6.4) |
+
+Phases 6 and 7 can run in either order, or overlap.
+
+---
+
+## 12. Decisions
+
+### Made (2026-11-15)
+
+| Topic | Decision | Where |
+|---|---|---|
+| Layer export format | ProRes 4444 `.mov` by default; H.264 mp4 on a user-chosen background colour as an option | §9 |
+| Export size and rate | Any width × height, with 16:9 (1920×1080) and 9:16 (1080×1920) presets; 30 or 60 fps | §5, §9 |
+| Project scope | One song per project, which can hold several verses/sections; one `Visualisation` covering the song | §4, §5 |
+| Rhymes | CMUdict suggestions, with full manual assignment and editing | §4, §7 |
+| Time signature changes | Meter entries anchored to beat indexes; no separate first-downbeat field | §3 |
+| Per-syllable switching | Any syllable or word override can be fixed or keyframed (song time or syllable time), plus phase styles | §5.1 |
+| Syllable sounds | Each syllable has onset, nucleus, coda and stress, derived from CMUdict and fully editable | §4 |
+| Glyphs | Shaped glyphs live in the compiled scene and the cache, not in `project.json` | §4, §6.2 |
+| Platforms | Windows first, with NAudio confined to the `Desktop` head; a WebAssembly `Browser` head from Phase 2; macOS/Linux later through the same interfaces | §2.1 |
+| Vocal isolation | Stem import only (vocals and drums, from any external separator); no built-in separator for now | §7.1 |
+| Web scope | Heavy jobs left out online; web exports are H.264 mp4 only (layers on a background colour) | §2.1, §9 |
+| Aspect-ratio variants | "Create variant" copies `Song` + `Look` into a new project with a fresh `Layout`; "Pull changes from source" keeps them in step | §5.3 |
+
+### Still open
+
+None at the moment. Revisit transparent layer export on the web (WebM with alpha or PNG sequence) and a built-in separator only if they turn out to be needed.

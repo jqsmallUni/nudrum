@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Offscreen frame loop and the video encoder interface. Encoders live in the heads (Docs/PLAN.md §2.1, §9). -->
+
+    <PropertyGroup>
+        <IsAotCompatible>true</IsAotCompatible>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Wordrum.Audio\Wordrum.Audio.csproj" />
+    </ItemGroup>
+
+</Project>

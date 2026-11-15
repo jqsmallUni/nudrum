@@ -10,3 +10,8 @@ rhyme colour padding 3px
 baseline to text height
 font size 60px
 line padding 6px
+
+SCALES:
+fontsize: 32, 96
+line horizontal offest: -20, 20
+

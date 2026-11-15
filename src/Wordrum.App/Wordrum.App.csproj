@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Shared Avalonia UI. Platform heads (Wordrum.Desktop, later Wordrum.Browser) start it. -->
+
+    <ItemGroup>
+        <AvaloniaResource Include="Resources\Fonts\RobotoVariable.ttf" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia" />
+        <PackageReference Include="Avalonia.Controls.ColorPicker" />
+        <PackageReference Include="Avalonia.Themes.Fluent" />
+        <PackageReference Include="Avalonia.Skia" />
+        <PackageReference Include="SkiaSharp" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Wordrum.Core\Wordrum.Core.csproj" />
+        <ProjectReference Include="..\Wordrum.Audio\Wordrum.Audio.csproj" />
+        <ProjectReference Include="..\Wordrum.Export\Wordrum.Export.csproj" />
+    </ItemGroup>
+
+</Project>

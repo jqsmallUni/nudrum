@@ -1,0 +1,40 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Wordrum.App.App"
+             RequestedThemeVariant="Dark">
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
+    <Style Selector="Window">
+      <Setter Property="Background" Value="#101615" />
+    </Style>
+    <Style Selector="UserControl">
+      <Setter Property="Background" Value="#101615" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="#F0EEE7" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#27332F" />
+      <Setter Property="BorderBrush" Value="#60736C" />
+      <Setter Property="Foreground" Value="#F0EEE7" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#18211E" />
+      <Setter Property="BorderBrush" Value="#60736C" />
+      <Setter Property="Foreground" Value="#F0EEE7" />
+      <Setter Property="CaretBrush" Value="#F0EEE7" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="#18211E" />
+      <Setter Property="BorderBrush" Value="#60736C" />
+      <Setter Property="Foreground" Value="#F0EEE7" />
+    </Style>
+    <Style Selector="Slider">
+      <Setter Property="Foreground" Value="#D05D3F" />
+    </Style>
+    <Style Selector="ScrollBar">
+      <Setter Property="Foreground" Value="#C6D2CC" />
+    </Style>
+  </Application.Styles>
+</Application>
