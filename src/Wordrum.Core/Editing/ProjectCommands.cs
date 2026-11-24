@@ -30,6 +30,41 @@ public static class ProjectCommands
             return project with { Song = project.Song with { Sections = sections } };
         });
 
+    public static IEditCommand SetAudio(AudioSource? audio) => new EditCommand(
+        "Import audio",
+        ChangeScope.Audio,
+        project => project with { Song = project.Song with { Audio = audio } });
+
+    /// <summary>Changes one section. Sections are re-sorted by start; an edit that would make a section empty is ignored.</summary>
+    public static IEditCommand UpdateSection(SectionId id, Func<Section, Section> update, string name = "Edit section") => new EditCommand(
+        name,
+        ChangeScope.Sections,
+        project =>
+        {
+            var sections = project.Song.Sections;
+            int i = 0;
+            while (i < sections.Length && sections[i].Id != id)
+                i++;
+            if (i == sections.Length)
+                return project;
+
+            Section updated = update(sections[i]);
+            if (updated == sections[i] || updated.End <= updated.Start)
+                return project;
+
+            var sorted = sections.SetItem(i, updated).Sort((a, b) => a.Start.CompareTo(b.Start));
+            return project with { Song = project.Song with { Sections = sorted } };
+        });
+
+    public static IEditCommand DeleteSection(SectionId id) => new EditCommand(
+        "Delete section",
+        ChangeScope.Sections,
+        project =>
+        {
+            var sections = project.Song.Sections.RemoveAll(s => s.Id == id);
+            return sections.Length == project.Song.Sections.Length ? project : project with { Song = project.Song with { Sections = sections } };
+        });
+
     public static IEditCommand MoveSyllable(SyllableId id, Tick onset, Tick duration) => new EditCommand(
         "Move syllable",
         ChangeScope.Lyrics,

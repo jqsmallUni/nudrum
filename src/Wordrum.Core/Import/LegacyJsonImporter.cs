@@ -82,10 +82,10 @@ public static class LegacyJsonImporter
         if (words.Count > 0)
             phrases.Add(new Phrase { Id = new PhraseId(TakeId()), Words = words.ToImmutable() });
 
-        // A grid covering the verse plus two spare bars, and one section spanning the bars the verse uses.
+        // A grid starting at 0 s, and one section spanning the bars the verse uses.
         int lastBeat = (int)Math.Ceiling((previousEnd ?? Tick.Zero).Beats);
         int verseBars = Math.Max(1, (lastBeat + 3) / 4);
-        TempoMap tempoMap = TempoMap.Constant(options.Bpm, (verseBars + 2) * 4 + 1);
+        TempoMap tempoMap = TempoMap.Constant(options.Bpm, 0, verseBars + 2);
         var section = new Section { Id = new SectionId(TakeId()), Name = "Verse", Start = Tick.Zero, End = Tick.FromBeats(verseBars * 4) };
 
         var groups = rhymeGroups.Select(pair => new RhymeGroup { Id = pair.Value.Id, Name = pair.Key, Members = pair.Value.Members.ToImmutable() }).ToImmutableArray();

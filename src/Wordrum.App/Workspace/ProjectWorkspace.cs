@@ -1,0 +1,329 @@
+using Avalonia.Platform.Storage;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Wordrum.App.Platform;
+using Wordrum.Audio;
+using Wordrum.Core.Editing;
+using Wordrum.Core.Model;
+using Wordrum.Core.Persistence;
+using Wordrum.Core.Platform;
+using Wordrum.Core.Time;
+
+namespace Wordrum.App.Workspace;
+
+/// <summary>Cancel comes first so a dialog closed without a choice (its default value) cancels.</summary>
+public enum SaveChoice
+{
+    Cancel,
+    Save,
+    Discard
+}
+
+/// <summary>What the workspace needs from the window: file pickers and a "save changes?" prompt.</summary>
+public interface IWorkspaceUi
+{
+    IStorageProvider StorageProvider { get; }
+
+    Task<SaveChoice> AskToSaveChangesAsync(string projectName);
+}
+
+/// <summary>
+/// The open project: its edit session, where it's stored, and its decoded audio. Every stage reads the project
+/// from here and edits it through <see cref="Execute"/>.
+/// </summary>
+public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
+{
+    private readonly IPlatform platform;
+    private IWorkspaceUi? ui;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProject), nameof(Title))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ImportAudioCommand))]
+    private ProjectSession? session;
+
+    [ObservableProperty]
+    private IProjectStorage? storage;
+
+    [ObservableProperty]
+    private DecodedAudio? audio;
+
+    [ObservableProperty]
+    private PeakPyramid? peaks;
+
+    [ObservableProperty]
+    private string status = "Create or open a project to begin.";
+
+    /// <summary>
+    /// Every message in the app goes here: the latest shows in the status line at the bottom of the window, and each one
+    /// is appended to the Debug log so earlier ones can be read back.
+    /// </summary>
+    public void Report(string message)
+    {
+        if (Status == message)
+            DebugOutput.WriteLine(message); // same text: no property change, but it still happened again
+        else
+            Status = message;
+    }
+
+    partial void OnStatusChanged(string value) => DebugOutput.WriteLine(value);
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(SaveCommand), nameof(ImportAudioCommand))]
+    private bool isBusy;
+
+    public ProjectWorkspace(IPlatform platform)
+    {
+        this.platform = platform;
+        Transport = new Transport(platform.CreateAudioOutput());
+    }
+
+    public Transport Transport { get; }
+
+    public Project? Project => Session?.Current;
+
+    public bool HasProject => Session is not null;
+
+    public string Title => Session is null
+        ? "Wordrum"
+        : $"{Session.Current.Meta.Name}{(Session.IsDirty ? " •" : "")} — Wordrum";
+
+    /// <summary>Raised after every change to the project, including undo, redo and opening another project.</summary>
+    public event EventHandler<ProjectChangedEventArgs>? ProjectChanged;
+
+    public void AttachUi(IWorkspaceUi windowUi) => ui = windowUi;
+
+    public bool Execute(IEditCommand command) => Session?.Execute(command) ?? false;
+
+    public async Task OpenStartupProjectAsync()
+    {
+        if (platform.StartupProject is { } startup)
+            await RunBusyAsync($"Opening {startup.DisplayName}…", () => OpenAsync(startup));
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStartFileOperation))]
+    private async Task NewProjectAsync()
+    {
+        if (ui is null || !await ConfirmCloseAsync())
+            return;
+
+        IProjectStorage? target = await RunGuardedAsync(() => platform.PickNewProjectAsync(ui.StorageProvider, "My song"));
+        if (target is null)
+            return;
+
+        await RunBusyAsync("Creating project…", async () =>
+        {
+            Project project = Project.CreateNew(target.DisplayName);
+            await target.SaveAsync(project);
+            await OpenAsync(target);
+            Status = $"Created {target.DisplayName}. Import an audio file to start.";
+        });
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStartFileOperation))]
+    private async Task OpenProjectAsync()
+    {
+        if (ui is null || !await ConfirmCloseAsync())
+            return;
+
+        IProjectStorage? target = await RunGuardedAsync(() => platform.PickExistingProjectAsync(ui.StorageProvider));
+        if (target is not null)
+            await RunBusyAsync($"Opening {target.DisplayName}…", () => OpenAsync(target));
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    public async Task SaveAsync()
+    {
+        if (Session is null || Storage is null)
+            return;
+
+        await RunBusyAsync("Saving…", async () =>
+        {
+            await SaveSnapshotAsync();
+            Status = $"Saved {Storage.DisplayName}.";
+        });
+    }
+
+    private async Task SaveSnapshotAsync()
+    {
+        if (Session is null || Storage is null)
+            return;
+
+        Project snapshot = Session.Current;
+        await Storage.SaveAsync(snapshot);
+        if (ReferenceEquals(Session.Current, snapshot))
+            Session.MarkSaved();
+        OnPropertyChanged(nameof(Title));
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task ImportAudioAsync()
+    {
+        if (ui is null || Storage is null || Session is null)
+            return;
+
+        IReadOnlyList<IStorageFile> files = await ui.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import audio",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Audio") { Patterns = ["*.mp3", "*.wav", "*.m4a", "*.aac", "*.flac", "*.wma"] }]
+        });
+        if (files.Count == 0)
+            return;
+
+        IStorageFile file = files[0];
+        await RunBusyAsync($"Importing {file.Name}…", async () =>
+        {
+            string relativePath;
+            await using (Stream source = await file.OpenReadAsync())
+                relativePath = await Storage.ImportFileAsync(source, file.Name, ProjectPackage.AudioFolderName);
+
+            string hash;
+            await using (Stream copy = await Storage.OpenFileAsync(relativePath))
+                hash = await ContentHash.Sha256Async(copy);
+
+            DecodedAudio decoded = await DecodeAsync(relativePath);
+            Execute(ProjectCommands.SetAudio(new AudioSource
+            {
+                Path = relativePath,
+                ContentHash = hash,
+                DurationSeconds = decoded.DurationSeconds,
+                SampleRate = decoded.SampleRate
+            }));
+            // Start with one beat section covering the song (4/4, 120 BPM), ready to tap or type the real tempo.
+            if (Session.Current.Song.TempoMap is { HasGrid: false })
+                Execute(TempoMapCommands.Generate(TempoMap.DefaultBpm, 0, decoded.DurationSeconds));
+            await LoadAudioAsync(decoded);
+
+            // The file is already in the package, so save now; otherwise closing without saving leaves the
+            // project pointing at no audio and the copy orphaned.
+            await SaveSnapshotAsync();
+            Status = $"Imported {file.Name} ({FormatDuration(decoded.DurationSeconds)}) and saved.";
+        });
+    }
+
+    [RelayCommand]
+    public void Undo() => Session?.Undo();
+
+    [RelayCommand]
+    public void Redo() => Session?.Redo();
+
+    /// <summary>Offers to save unsaved changes. False means the user cancelled, so stay open.</summary>
+    public async Task<bool> ConfirmCloseAsync()
+    {
+        if (Session is not { IsDirty: true } || ui is null)
+            return true;
+
+        switch (await ui.AskToSaveChangesAsync(Session.Current.Meta.Name))
+        {
+            case SaveChoice.Save:
+                await SaveAsync();
+                return Session is null || !Session.IsDirty;
+            case SaveChoice.Discard:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private async Task OpenAsync(IProjectStorage target)
+    {
+        Project project = await target.LoadAsync();
+
+        Transport.Pause();
+        if (Session is not null)
+            Session.Changed -= OnSessionChanged;
+
+        var newSession = new ProjectSession(project);
+        newSession.Changed += OnSessionChanged;
+        Storage = target;
+        Session = newSession;
+        Audio = null;
+        Peaks = null;
+        Transport.Load(null);
+        Transport.SetBeatGrid(project.Song.TempoMap);
+        ProjectChanged?.Invoke(this, new ProjectChangedEventArgs(ChangeScope.All, ChangeKind.Replace));
+        Status = $"Opened {target.DisplayName}.";
+
+        if (project.Song.Audio is { } source)
+        {
+            try
+            {
+                await LoadAudioAsync(await DecodeAsync(source.Path));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
+            {
+                Status = $"Opened {target.DisplayName}, but its audio couldn't be loaded: {e.Message}";
+                DebugOutput.WriteLine(e);
+            }
+        }
+    }
+
+    private async Task<DecodedAudio> DecodeAsync(string relativePath)
+    {
+        await using Stream stream = await Storage!.OpenFileAsync(relativePath);
+        return await platform.AudioDecoder.DecodeAsync(stream, relativePath);
+    }
+
+    private async Task LoadAudioAsync(DecodedAudio decoded)
+    {
+        PeakPyramid pyramid = await platform.BackgroundRunner.RunAsync(_ => ValueTask.FromResult(PeakPyramid.Build(decoded)));
+        Audio = decoded;
+        Peaks = pyramid;
+        Transport.Load(decoded);
+        ProjectChanged?.Invoke(this, new ProjectChangedEventArgs(ChangeScope.Audio, ChangeKind.Edit));
+    }
+
+    private void OnSessionChanged(object? sender, ProjectChangedEventArgs e)
+    {
+        if (e.Scope.HasFlag(ChangeScope.TempoMap) && Session is not null)
+            Transport.SetBeatGrid(Session.Current.Song.TempoMap);
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Project));
+        ProjectChanged?.Invoke(this, e);
+    }
+
+    private bool CanStartFileOperation() => !IsBusy;
+
+    private bool CanSave() => !IsBusy && Session is not null;
+
+    private async Task RunBusyAsync(string message, Func<Task> work)
+    {
+        IsBusy = true;
+        Status = message;
+        try
+        {
+            await work();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Status = $"Something went wrong: {e.Message}";
+            DebugOutput.WriteLine(e);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task<T?> RunGuardedAsync<T>(Func<Task<T?>> work) where T : class
+    {
+        try
+        {
+            return await work();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Status = e.Message;
+            return null;
+        }
+    }
+
+    private static string FormatDuration(double seconds) => TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
+
+    public void Dispose()
+    {
+        if (Session is not null)
+            Session.Changed -= OnSessionChanged;
+        Transport.Dispose();
+    }
+}

@@ -116,32 +116,26 @@ The current code stores floats in beats. It also has `startN/startD` rationals i
 
 ### TempoMap
 
-The tempo map is stored as **beat markers**, which work like warp markers:
+The beat grid is a list of **beat sections**, one after the next:
 
 ```
 TempoMap
-  BeatMarkers: [ { Index: int, Seconds: double, Source: Auto|Manual } ... ]            sorted, one per quarter-note beat
-  Meters:      [ { AtBeat: int, Numerator: 4, Denominator: 4, Source: Auto|Manual } ... ]  sorted, each one starts a bar
+  Sections: [ { DownbeatSeconds, BeatSeconds, Numerator, Denominator, Bars, Source } ... ]   in audio order
 ```
 
-Tick 0 is beat marker 0, and ticks count quarter notes.
+- Beats and bars are **numbered straight through**: section 2's first bar follows section 1's last bar. Tick 0 is the first section's downbeat (bar 1, beat 1), and ticks count quarter notes.
+- Each section has its own downbeat time, tempo, time signature and number of bars. A new section starts where the previous one ends, with the same tempo and time signature.
+- Sections may leave **gaps** in the audio but must **never overlap** or change order. Edits that would do so are rejected with a message; dragging a beat stops at the limit instead.
+- `SecondsAt(Tick)` / `TickAt(seconds)` convert within a section. Before the first section and after the last, time extrapolates at that section's tempo; in a gap, every time maps to the next section's downbeat.
+- `BarAt(Tick)` / `FirstBeatOfBar(bar)` walk the sections, so a **verse** (stored in ticks, edited in bars) can span several sections.
 
-- `SecondsAt(Tick)`: find the two markers around the tick and interpolate linearly. Past the last marker, continue at the last tempo.
-- `TickAt(seconds)`: the inverse.
-- `BarBeatAt(Tick)`: walks the meter anchors.
+**Editing (Beat map stage).** Each section has a card in the inspector: time signature, BPM, downbeat time, bars, Apply taps and "Downbeat here". On the timeline, dragging a section's downbeat (ringed) slides the section; dragging any other beat re-times its section with the downbeat fixed. Right-click a bar's first beat to split the section there, or a section's downbeat to merge it into the previous one. Importing audio into a project with no grid creates one 4/4, 120 BPM section covering the song.
 
-**There is no separate "first downbeat".** Each `Meters` entry is a **downbeat anchor**: "the beat at marker `AtBeat` is beat 1 of a bar, and from here bars have `Numerator` beats". The first entry does the job of the first downbeat. A time signature change is just another entry.
+Changing a section's bars renumbers the bars after it, so verses later in the song keep their bar numbers but move in audio time.
 
-Anchors use a **beat index, not a bar number**, because the transcription is tied to the audio. If you correct the meter of an early section, later anchors stay on the same audio beat. With bar numbers, everything after the change would slide.
+`Denominator` only changes labels and ruler subdivisions; a 6/8 bar is 3 quarter-note beats (2880 ticks).
 
-Bars are derived by counting `Numerator` beats from each anchor until the next one. Two edge cases:
-
-- **The gap to the next anchor isn't a whole number of bars.** The last bar before the anchor is short, as happens when a beat drops out in production. The grid shows it as a short bar, and the UI warns and offers "make this a 2/4 bar", which inserts an anchor.
-- **Beats before the first anchor** are a pickup (bar 0), for a line that starts before the beat drops.
-
-`Denominator` only changes how bars are labelled and how the ruler subdivides. A 6/8 bar is 3 quarter-note beats (2880 ticks). In practice almost everything will be 4/4 with no changes.
-
-Tempo segments would also work, but a marker per beat is more general. It handles tempo changes, live-played drift and hand-corrected beats with the same data. It is also exactly what the beat tracker produces. A constant-tempo song is the special case where the markers are evenly spaced.
+Schema 1 (one marker per beat) and schema 2 (first beat, tempo segments, meter anchors) files upgrade automatically: each point where the tempo or time signature changed starts a section, and the last runs to the end of the audio.
 
 ### Quantisation
 
@@ -759,12 +753,18 @@ Each phase ends with something that runs.
 **Phase 0 notes (done 2026-11-15).**
 - `Wordrum.Analysis`, `Wordrum.Layout` and `Wordrum.Rendering` are created in the phases that first need them, rather than as empty projects now.
 - The platform interfaces exist now. Their Windows implementations arrive with the features that use them: audio and the background runner in Phase 1, the video encoder in Phase 3. `FolderProjectStorage` is the exception, because save/load was part of Phase 0.
-- The old verse display still runs from `Wordrum.App/Legacy` until Phase 2 replaces it. The order puts the **primary output (the display) early**, so the risky parts — the visual design and the layout maths — are proven before the analysis work.
+- The old verse display still runs from `Wordrum.App/Legacy` until Phase 2 replaces it.
+
+**Phase 1 notes (done 2026-11-16).**
+- Windows decodes with **Media Foundation** (through NAudio) instead of FFmpeg. It handles mp3, m4a, wav and flac with no extra binary. FFmpeg arrives in Phase 3 for export; `IAudioDecoder` keeps the swap local to the Windows head.
+- The peak pyramid is rebuilt when a project opens (a few milliseconds per song). Saving it in the analysis cache waits for Phase 7, when there are expensive artifacts worth caching.
+- Regenerating the beat grid renumbers the beats, so anything placed in ticks (sections now, lyrics later) keeps its bar number but moves in audio time. Moving individual markers doesn't have this effect.
+- `Wordrum.App.Tests` drives the workspace and view models through a fake platform, with no window or audio device. The order puts the **primary output (the display) early**, so the risky parts — the visual design and the layout maths — are proven before the analysis work.
 
 | Phase | Deliverable | Contents |
 |---|---|---|
 | **0. Foundation** ✅ | Same app, new skeleton | Rename to Wordrum; split into projects, including the `Desktop` head and the platform interfaces (§2.1); Core model + ticks + `TempoMap`; `ProjectSession` + commands/undo; `.wordrum` save/load; legacy JSON importer; test projects |
-| **1. Audio + beat grid (manual)** | Load mp3, see waveform, play, place beats | FFmpeg decode, peak pyramid, `Transport`, `TimelineView` with waveform/beat/section lanes, tap-tempo + drag markers |
+| **1. Audio + beat grid (manual)** ✅ | Load mp3, see waveform, play, place beats | FFmpeg decode, peak pyramid, `Transport`, `TimelineView` with waveform/beat/section lanes, tap-tempo + drag markers |
 | **2. Display engine v1** | A verse plays back in sync | `RulerGeometry`, ported `TextFitter`, simple row choice, scroll, 2–3 transitions, rhyme highlights; driven by legacy-imported syllables + manual beat grid. **`Browser` head smoke test**: the same verse plays in a browser tab |
 | **3. Export v1** | mp4 out | Offscreen frame loop → FFmpeg, combined layer with audio. Done early to prove that the renderer gives identical results every time |
 | **4. Lyrics + manual alignment** | New songs without legacy JSON | Lyrics stage (syllabification, phrases, editable syllable sounds), stem import, `SyllableLane` with onset/length/lead-in editing |

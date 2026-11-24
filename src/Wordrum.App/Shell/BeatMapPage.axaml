@@ -1,0 +1,126 @@
+<shell:InspectorPage xmlns="https://github.com/avaloniaui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:shell="clr-namespace:Wordrum.App.Shell"
+                     xmlns:beatgrid="clr-namespace:Wordrum.App.Stages.BeatGrid"
+                     xmlns:timeline="clr-namespace:Wordrum.App.Controls.Timeline"
+                     x:Class="Wordrum.App.Shell.BeatMapPage"
+                     x:DataType="beatgrid:BeatGridViewModel"
+                     x:CompileBindings="True">
+  <!-- Transcribe page: the timeline is the whole workspace; the compact inspector holds the settings. -->
+  <Grid x:Name="PageGrid" ColumnDefinitions="*,8,300">
+    <timeline:TimelinePanel Title="Beat map" />
+    <GridSplitter Grid.Column="1" />
+
+    <Border Grid.Column="2" Classes="panel inspector">
+      <ScrollViewer>
+        <StackPanel Margin="12,8,12,12">
+
+          <!-- Click track -->
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Click track" /></Expander.Header>
+            <Grid ColumnDefinitions="84,*,40" RowDefinitions="Auto,Auto" RowSpacing="4">
+              <TextBlock Classes="label" Text="Enabled" />
+              <CheckBox Grid.Column="1" IsChecked="{Binding Workspace.Transport.ClicksEnabled}"
+                        ToolTip.Tip="A click on every beat; downbeats are higher." />
+              <TextBlock Grid.Row="1" Classes="label" Text="Volume" />
+              <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="4" SmallChange="0.1" LargeChange="0.5"
+                      Value="{Binding Workspace.Transport.ClickVolume}" />
+              <TextBlock Grid.Row="1" Grid.Column="2" Classes="label" TextAlignment="Right"
+                         Text="{Binding Workspace.Transport.ClickVolume, StringFormat={}{0:P0}}" />
+            </Grid>
+          </Expander>
+
+          <!-- Beat sections -->
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Beat sections" /></Expander.Header>
+            <StackPanel Spacing="4">
+              <Button Content="Tap (T)" Command="{Binding TapCommand}" HorizontalAlignment="Stretch"
+                      ToolTip.Tip="Tap in time while the song plays (at least 4 taps), then Apply taps on a section." />
+
+              <ItemsControl ItemsSource="{Binding BeatSections}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="beatgrid:BeatSectionItemViewModel">
+                    <Expander Classes="fold" IsExpanded="True">
+                      <Expander.Header>
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                          <TextBlock Text="{Binding Title}" />
+                          <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Summary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                          <Button Grid.Column="2" Classes="icon" Content="✕" Command="{Binding DeleteCommand}" IsVisible="{Binding CanDelete}"
+                                  ToolTip.Tip="Delete this beat section" />
+                        </Grid>
+                      </Expander.Header>
+                      <Grid ColumnDefinitions="84,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                        <TextBlock Classes="label" Text="Time sig." />
+                        <Grid Grid.Column="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="4">
+                          <NumericUpDown Value="{Binding Numerator}" Minimum="1" Maximum="32" Increment="1" FormatString="0"
+                                         ToolTip.Tip="Beats per bar" />
+                          <TextBlock Grid.Column="1" Classes="label" Text="/" />
+                          <NumericUpDown Grid.Column="2" Value="{Binding Denominator}" Minimum="1" Maximum="64" Increment="1" FormatString="0"
+                                         ToolTip.Tip="Note value of a beat: 2, 4, 8 or 16" />
+                        </Grid>
+
+                        <TextBlock Grid.Row="1" Classes="label" Text="BPM" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding BpmText, UpdateSourceTrigger=LostFocus}"
+                                 ToolTip.Tip="Press Enter to apply. Beats re-time from this section's downbeat." />
+
+                        <TextBlock Grid.Row="2" Classes="label" Text="Downbeat" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding DownbeatText, UpdateSourceTrigger=LostFocus}"
+                                 ToolTip.Tip="Bar 1, beat 1 of this section, as m:ss.fff or seconds. Press Enter to apply." />
+
+                        <TextBlock Grid.Row="3" Classes="label" Text="Bars" />
+                        <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Bars}" Minimum="1" Maximum="9999" Increment="1" FormatString="0" />
+
+                        <Grid Grid.Row="4" Grid.ColumnSpan="2" ColumnDefinitions="*,*" ColumnSpacing="4" Margin="0,2,0,0">
+                          <Button Content="Apply taps" Command="{Binding ApplyTapsCommand}" HorizontalAlignment="Stretch"
+                                  IsEnabled="{Binding Owner.HasTapEstimate}" ToolTip.Tip="Give this section the tapped tempo, keeping its downbeat." />
+                          <Button Grid.Column="1" Content="Downbeat here" Command="{Binding DownbeatAtPlayheadCommand}" HorizontalAlignment="Stretch"
+                                  ToolTip.Tip="Move this section's downbeat to the playhead" />
+                        </Grid>
+                      </Grid>
+                    </Expander>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <Button Content="+ Add beat section" Command="{Binding AddBeatSectionCommand}" HorizontalAlignment="Stretch"
+                      ToolTip.Tip="Starts where the last section ends, with the same tempo and time signature." />
+            </StackPanel>
+          </Expander>
+
+          <!-- Verses (stored as song sections) -->
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Verses" /></Expander.Header>
+            <StackPanel Spacing="4">
+              <ListBox ItemsSource="{Binding Sections}" SelectedItem="{Binding SelectedItem}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="beatgrid:SectionItemViewModel">
+                    <Expander Classes="fold" IsExpanded="True">
+                      <Expander.Header>
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding Name}" />
+                          <Button Grid.Column="1" Classes="icon" Content="✕" Command="{Binding DeleteCommand}" ToolTip.Tip="Delete verse" />
+                        </Grid>
+                      </Expander.Header>
+                      <Grid ColumnDefinitions="84,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+                        <TextBlock Classes="label" Text="Name" />
+                        <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=LostFocus}" />
+                        <TextBlock Grid.Row="1" Classes="label" Text="Start bar" />
+                        <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding StartBar}" Minimum="1" Maximum="9999" Increment="1" FormatString="0" />
+                        <TextBlock Grid.Row="2" Classes="label" Text="Bars" />
+                        <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding LengthBars}" Minimum="1" Maximum="9999" Increment="1" FormatString="0" />
+                        <TextBlock Grid.Row="3" Classes="label" Text="Clear screen" />
+                        <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding ClearScreen}" ToolTip.Tip="Start this verse on an empty screen" />
+                      </Grid>
+                    </Expander>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <Button Content="+ Add verse at playhead" Command="{Binding AddSectionAtPlayheadCommand}" IsEnabled="{Binding HasBeatGrid}"
+                      HorizontalAlignment="Stretch" ToolTip.Tip="Or double-click the Verses lane. Verses are measured in bars and can span beat sections." />
+            </StackPanel>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</shell:InspectorPage>

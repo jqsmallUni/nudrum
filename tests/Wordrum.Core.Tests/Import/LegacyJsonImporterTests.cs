@@ -75,7 +75,7 @@ public class LegacyJsonImporterTests
         Section section = Assert.Single(project.Song.Sections);
         Assert.Equal(Tick.FromBeats(8), section.End); // last note ends at beat 6.5, so two bars
         Assert.Equal(2.0, project.Song.TempoMap.SecondsAtBeat(4), 1e-9);
-        Assert.Empty(project.Song.TempoMap.Validate());
+        Assert.Null(project.Song.TempoMap.FindProblem());
     }
 
     [Fact]

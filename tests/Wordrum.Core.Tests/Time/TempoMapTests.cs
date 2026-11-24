@@ -6,115 +6,127 @@ public class TempoMapTests
 {
     private const double Precision = 1e-9;
 
+    // 10 bars of 4/4 at 120 BPM from 1 s (ends at 21 s), then a 1 s gap, then 6 bars of 3/4 at 60 BPM from 22 s.
+    private static readonly TempoMap TwoSections = new()
+    {
+        Sections =
+        [
+            BeatSection.FromBpm(1.0, 120, 4, 4, 10),
+            BeatSection.FromBpm(22.0, 60, 3, 4, 6)
+        ]
+    };
+
     [Fact]
     public void Constant_tempo_converts_both_ways()
     {
-        TempoMap map = TempoMap.Constant(bpm: 120, beatCount: 16, firstBeatSeconds: 1.0);
+        TempoMap map = TempoMap.Constant(120, downbeatSeconds: 1.0, bars: 4);
 
+        Assert.True(map.HasGrid);
+        Assert.Equal(16, map.TotalBeats);
         Assert.Equal(1.0, map.SecondsAt(Tick.Zero), Precision);
         Assert.Equal(1.5, map.SecondsAt(new Tick(960)), Precision);
-        Assert.Equal(1.25, map.SecondsAt(new Tick(480)), Precision);
         Assert.Equal(new Tick(480), map.TickAt(1.25));
-        Assert.Equal(120, map.BpmAt(new Tick(960 * 3)), Precision);
-        Assert.Empty(map.Validate());
+        Assert.Null(map.FindProblem());
     }
 
     [Fact]
-    public void Interpolates_between_uneven_markers_and_extrapolates_at_the_ends()
+    public void Beats_and_bars_are_numbered_straight_through_the_sections()
     {
-        // 120 bpm for two beats, then 60 bpm.
-        var map = new TempoMap
-        {
-            BeatMarkers = [new BeatMarker(0, 0.0), new BeatMarker(1, 0.5), new BeatMarker(2, 1.0), new BeatMarker(3, 2.0)]
-        };
+        Assert.Equal(58, TwoSections.TotalBeats);     // 40 + 18
+        Assert.Equal(40, TwoSections.StartBeat(1));
+        Assert.Equal(11, TwoSections.StartBar(1));
+        Assert.Equal(22.0, TwoSections.SecondsAtBeat(40), Precision);
+        Assert.Equal(23.0, TwoSections.SecondsAtBeat(41), Precision);
 
-        Assert.Equal(1.5, map.SecondsAtBeat(2.5), Precision);
-        Assert.Equal(60, map.BpmAt(Tick.FromBeats(2.5)), Precision);
-        Assert.Equal(3.0, map.SecondsAtBeat(4), Precision);   // past the end: last tempo continues
-        Assert.Equal(-0.5, map.SecondsAtBeat(-1), Precision); // before the start: first tempo continues
-        Assert.Equal(2.5, map.BeatAtSeconds(1.5), Precision);
+        BarPosition bar11 = TwoSections.BarAt(Tick.FromBeats(40));
+        Assert.Equal((11, 0, 3, 1), (bar11.Bar, bar11.BeatInBar, bar11.Numerator, bar11.SectionIndex));
+        Assert.Equal(3, TwoSections.BarAt(Tick.FromBeats(45)).BeatInBar + 1); // bar 12, beat 3
+        Assert.Equal(43, TwoSections.FirstBeatOfBar(12));
+        Assert.Equal(36, TwoSections.FirstBeatOfBar(10));
     }
 
     [Fact]
-    public void Sparse_marker_indexes_are_interpolated()
+    public void A_verse_can_span_two_sections()
     {
-        var map = new TempoMap { BeatMarkers = [new BeatMarker(0, 0.0), new BeatMarker(4, 2.0)] };
+        // The example: a verse from bar 8 lasting 5 bars covers bars 8–10 (4/4) and 11–12 (3/4).
+        int start = TwoSections.FirstBeatOfBar(8), end = TwoSections.FirstBeatOfBar(13);
 
-        Assert.Equal(1.0, map.SecondsAtBeat(2), Precision);
+        Assert.Equal(28, start);
+        Assert.Equal(46, end);
+        Assert.Equal(0, TwoSections.BarAt(Tick.FromBeats(start)).SectionIndex);
+        Assert.Equal(1, TwoSections.BarAt(Tick.FromBeats(end - 1)).SectionIndex);
     }
 
     [Fact]
-    public void Missing_markers_fall_back_to_the_default_tempo()
+    public void Times_in_a_gap_map_to_the_next_downbeat_and_outside_extrapolate()
     {
-        Assert.Equal(0.5, new TempoMap().SecondsAtBeat(1), Precision);
-        Assert.Equal(10.5, new TempoMap { BeatMarkers = [new BeatMarker(0, 10.0)] }.SecondsAtBeat(1), Precision);
+        Assert.Equal(40, TwoSections.BeatAtSeconds(21.5), Precision);
+        Assert.Equal(-1, TwoSections.SectionIndexAtSeconds(21.5));
+        Assert.Equal(-2, TwoSections.BeatAtSeconds(0.0), Precision); // before: the first tempo backwards
+        Assert.Equal(59, TwoSections.BeatAtSeconds(41.0), Precision); // after: the last tempo forwards
+        Assert.Equal(1, TwoSections.NearestSectionIndex(21.9));
     }
 
     [Fact]
-    public void Validate_reports_out_of_order_markers_and_bad_meters()
+    public void Beats_only_exist_inside_the_grid()
     {
-        var map = new TempoMap
-        {
-            BeatMarkers = [new BeatMarker(0, 1.0), new BeatMarker(1, 0.5)],
-            Meters = [new MeterChange(0, 4, 3)]
-        };
-
-        Assert.Equal(2, map.Validate().Count);
+        Assert.Equal([0, 1, 2, 3], TempoMap.Constant(120, bars: 1).Beats(-5, 99));
+        Assert.Empty(new TempoMap().Beats(0, 10));
     }
 
     [Fact]
-    public void Bars_follow_meter_changes()
+    public void Overlapping_sections_are_a_problem()
     {
-        // Four bars of 4/4, then 3/4 from beat 16.
-        var map = new TempoMap { Meters = [new MeterChange(0, 4, 4), new MeterChange(16, 3, 4)] };
+        TempoMap overlapping = TwoSections.WithSection(0, TwoSections.Sections[0] with { Bars = 11 }); // would end at 23 s
 
-        Assert.Equal(new BarAndBeat(1, 0), Describe(map, 0));
-        Assert.Equal(new BarAndBeat(4, 3), Describe(map, 15));
-        Assert.Equal(new BarAndBeat(5, 0), Describe(map, 16));
-        Assert.Equal(new BarAndBeat(6, 0), Describe(map, 19));
-        Assert.Equal(3, map.BarAt(Tick.FromBeats(19)).BeatsInBar);
-        Assert.Equal(19, map.FirstBeatOfBar(6));
-        Assert.Equal(12, map.FirstBeatOfBar(4));
+        Assert.Contains("overlap", overlapping.FindProblem());
+        Assert.Null(TwoSections.FindProblem());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Bad_values_are_a_problem(int bars)
+    {
+        Assert.NotNull(TempoMap.Constant(120).WithSection(0, BeatSection.FromBpm(0, 120, 4, 4, bars)).FindProblem());
+        Assert.NotNull(TempoMap.Constant(120).WithSection(0, BeatSection.FromBpm(0, 500, 4, 4, 4)).FindProblem());
+        Assert.NotNull(TempoMap.Constant(120).WithSection(0, BeatSection.FromBpm(0, 120, 4, 3, 4)).FindProblem());
     }
 
     [Fact]
-    public void An_anchor_off_the_bar_line_makes_a_short_bar()
+    public void Moving_a_beat_retimes_its_section_and_keeps_the_downbeat()
     {
-        // 4/4 from beat 0, re-anchored at beat 14: bar 4 has only beats 12–13.
-        var map = new TempoMap { Meters = [new MeterChange(0, 4, 4), new MeterChange(14, 4, 4)] };
+        TempoMap moved = TempoMap.Constant(120, downbeatSeconds: 1.0).WithBeatAt(4, 4.0);
 
-        BarPosition shortBar = map.BarAt(Tick.FromBeats(13));
-        Assert.Equal(4, shortBar.Bar);
-        Assert.Equal(2, shortBar.BeatsInBar);
-        Assert.True(shortBar.IsShortBar);
-        Assert.Equal(new BarAndBeat(5, 0), Describe(map, 14));
-        Assert.Equal([(4, 2)], map.ShortBars());
+        Assert.Equal(1.0, moved.Sections[0].DownbeatSeconds, Precision);
+        Assert.Equal(80, moved.Sections[0].Bpm, Precision);
     }
 
     [Fact]
-    public void Beats_before_the_first_anchor_are_a_pickup_bar()
+    public void Moving_a_downbeat_slides_its_section_but_not_into_a_neighbour()
     {
-        var map = new TempoMap { Meters = [new MeterChange(1, 4, 4)] };
+        TempoMap slid = TwoSections.WithBeatAt(40, 23.0);
+        TempoMap blocked = TwoSections.WithBeatAt(40, 15.0);
 
-        Assert.Equal(new BarAndBeat(0, 3), Describe(map, 0)); // beat 4 of bar 0
-        Assert.Equal(new BarAndBeat(1, 0), Describe(map, 1));
-        Assert.Equal(-3, map.FirstBeatOfBar(0));
+        Assert.Equal(23.0, slid.Sections[1].DownbeatSeconds, Precision);
+        Assert.Equal(21.0, blocked.Sections[1].DownbeatSeconds, Precision); // stops at section 1's end
+        Assert.Null(blocked.FindProblem());
     }
 
     [Fact]
-    public void Tick_within_beat_is_reported()
+    public void Slowing_a_section_stops_before_it_reaches_the_next_one()
     {
-        BarPosition position = new TempoMap().BarAt(new Tick(960 + 240));
+        TempoMap slowed = TwoSections.WithBeatAt(4, 30.0); // would need 7.25 s beats
 
-        Assert.Equal(1, position.BeatInBar);
-        Assert.Equal(240, position.TickInBeat);
+        Assert.True(slowed.Sections[0].EndSeconds <= 22.0 + 1e-9);
+        Assert.Null(slowed.FindProblem());
     }
 
-    private readonly record struct BarAndBeat(int Bar, int BeatInBar);
-
-    private static BarAndBeat Describe(TempoMap map, int beat)
+    [Fact]
+    public void Bars_to_cover_rounds_up()
     {
-        BarPosition position = map.BarAt(Tick.FromBeats(beat));
-        return new BarAndBeat(position.Bar, position.BeatInBar);
+        Assert.Equal(3, TempoMap.BarsToCover(0, 120, 4, 5.0));  // 2 s bars
+        Assert.Equal(2, TempoMap.BarsToCover(0, 120, 4, 4.0));
+        Assert.Equal(1, TempoMap.BarsToCover(10, 120, 4, 4.0));
     }
 }

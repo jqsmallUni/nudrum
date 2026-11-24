@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:stages="clr-namespace:Wordrum.App.Stages"
+             x:Class="Wordrum.App.Stages.ProjectView"
+             x:DataType="stages:ProjectStageViewModel"
+             x:CompileBindings="True">
+  <!-- Settings page: the project's name and audio, in the compact inspector style. -->
+  <Border Classes="panel inspector">
+    <ScrollViewer>
+      <StackPanel Margin="12,8,12,12" MaxWidth="520" HorizontalAlignment="Left">
+        <Expander Classes="fold" IsExpanded="True">
+          <Expander.Header><TextBlock Classes="strong" Text="Project" /></Expander.Header>
+          <StackPanel Spacing="4">
+            <TextBlock Classes="label" IsVisible="{Binding !Workspace.HasProject}" TextWrapping="Wrap"
+                       Text="Create a new project, or open an existing .wordrum folder, from the menu on the left." />
+            <Grid ColumnDefinitions="84,*" IsVisible="{Binding Workspace.HasProject}">
+              <TextBlock Classes="label" Text="Name" />
+              <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=LostFocus}" />
+            </Grid>
+          </StackPanel>
+        </Expander>
+
+        <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding Workspace.HasProject}">
+          <Expander.Header><TextBlock Classes="strong" Text="Audio" /></Expander.Header>
+          <StackPanel Spacing="6">
+            <TextBlock Classes="label" Text="{Binding AudioSummary}" TextWrapping="Wrap" />
+            <Button Content="Import audio…" Command="{Binding Workspace.ImportAudioCommand}" HorizontalAlignment="Left" />
+            <TextBlock Classes="caption" Text="The file is copied into the project's audio folder. mp3, m4a, wav and flac work." TextWrapping="Wrap" />
+          </StackPanel>
+        </Expander>
+      </StackPanel>
+    </ScrollViewer>
+  </Border>
+</UserControl>

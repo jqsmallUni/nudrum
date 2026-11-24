@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:timeline="clr-namespace:Wordrum.App.Controls.Timeline"
+             xmlns:controls="clr-namespace:Wordrum.App.Controls"
+             xmlns:beatgrid="clr-namespace:Wordrum.App.Stages.BeatGrid"
+             x:Class="Wordrum.App.Controls.Timeline.TimelinePanel"
+             x:DataType="beatgrid:BeatGridViewModel"
+             x:CompileBindings="True">
+  <Border Classes="panel" Padding="8">
+    <DockPanel>
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,*,Auto" Margin="4,0,0,8" MinHeight="32">
+        <TextBlock Classes="title" VerticalAlignment="Center" Text="{Binding $parent[timeline:TimelinePanel].Title}" />
+        <TextBlock Grid.Column="1" Classes="caption" VerticalAlignment="Center" Margin="10,1,0,0"
+                   Text="Scroll to pan · Ctrl + scroll to zoom" />
+        <ContentPresenter Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0"
+                          Content="{Binding $parent[timeline:TimelinePanel].HeaderTools}" />
+        <Button Grid.Column="3" Classes="tool" Click="OnFitClicked" ToolTip.Tip="Show the whole song">
+          <controls:LucideIcon Data="{StaticResource Icon.Maximize}" />
+        </Button>
+      </Grid>
+      <Border CornerRadius="8" ClipToBounds="True">
+        <timeline:TimelineView x:Name="Timeline"
+                               Host="{Binding}"
+                               Viewport="{Binding Viewport}"
+                               PlayheadSeconds="{Binding Workspace.Transport.PositionSeconds}" />
+      </Border>
+    </DockPanel>
+  </Border>
+</UserControl>

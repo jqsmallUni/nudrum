@@ -8,7 +8,12 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="Wordrum.Desktop.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="Avalonia.Desktop" />
+        <PackageReference Include="NAudio" />
     </ItemGroup>
 
     <ItemGroup>

@@ -1,0 +1,30 @@
+<shell:InspectorPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:Wordrum.App.Shell"
+             xmlns:timeline="clr-namespace:Wordrum.App.Controls.Timeline"
+             x:Class="Wordrum.App.Shell.TranscribePageView"
+             x:DataType="shell:TranscribePage"
+             x:CompileBindings="True">
+  <!-- Transcribe page not built yet: the timeline already fills the workspace; the inspector says what's coming. -->
+  <Grid x:Name="PageGrid" ColumnDefinitions="*,8,300">
+    <timeline:TimelinePanel DataContext="{Binding Timeline}" Title="{ReflectionBinding $parent[UserControl].DataContext.Title}" />
+
+    <GridSplitter Grid.Column="1" />
+
+    <Border Grid.Column="2" Classes="panel inspector">
+      <ScrollViewer>
+        <StackPanel Margin="12,8,12,12">
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header>
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Classes="strong" Text="{Binding Title}" />
+                <TextBlock Classes="caption" Text="not built yet" VerticalAlignment="Center" />
+              </StackPanel>
+            </Expander.Header>
+            <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding Coming}" />
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</shell:InspectorPage>

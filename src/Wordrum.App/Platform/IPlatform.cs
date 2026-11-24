@@ -1,0 +1,27 @@
+using Avalonia.Platform.Storage;
+using Wordrum.Audio;
+using Wordrum.Core.Platform;
+
+namespace Wordrum.App.Platform;
+
+/// <summary>
+/// Everything the shared app needs from the platform head. Wordrum.Desktop implements it now; Wordrum.Browser later.
+/// Set <see cref="App.Platform"/> before the app starts.
+/// </summary>
+public interface IPlatform
+{
+    IAudioDecoder AudioDecoder { get; }
+
+    IBackgroundRunner BackgroundRunner { get; }
+
+    IAudioOutput CreateAudioOutput();
+
+    /// <summary>Asks where to create a new project. Null when the user cancels.</summary>
+    Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName);
+
+    /// <summary>Asks which existing project to open. Null when the user cancels.</summary>
+    Task<IProjectStorage?> PickExistingProjectAsync(IStorageProvider storageProvider);
+
+    /// <summary>A project passed on the command line, if any.</summary>
+    IProjectStorage? StartupProject { get; }
+}

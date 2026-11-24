@@ -13,6 +13,15 @@ public interface IProjectStorage
     Task<Project> LoadAsync(CancellationToken cancellationToken = default);
 
     Task SaveAsync(Project project, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Copies a file into the project package (for example into <c>audio/</c>) and returns its path relative to the
+    /// project, using forward slashes. A clashing name gets a number appended.
+    /// </summary>
+    Task<string> ImportFileAsync(Stream source, string fileName, string packageFolder, CancellationToken cancellationToken = default);
+
+    /// <summary>Opens a file inside the package by the relative path <see cref="ImportFileAsync"/> returned.</summary>
+    Task<Stream> OpenFileAsync(string relativePath, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
