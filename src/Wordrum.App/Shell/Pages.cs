@@ -2,6 +2,8 @@ using System.Globalization;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Wordrum.App.Stages.BeatGrid;
+using Wordrum.App.Stages.Visualise;
+using Wordrum.App.Workspace;
 
 namespace Wordrum.App.Shell;
 
@@ -16,19 +18,40 @@ public enum AppPage
     DrumEffects,
     Background,
     Settings,
-    Debug,
-    LegacyDisplay
+    Debug
 }
 
 /// <summary>A transcription page that isn't built yet: the full-screen timeline plus an inspector explaining what's coming.</summary>
 public sealed record TranscribePage(string Title, string Coming, BeatGridViewModel Timeline);
 
-/// <summary>A visualise mode: the verse stage above the timeline, with that mode's inspector.</summary>
-public sealed record VisualisePage(string Title, string Coming, BeatGridViewModel Timeline);
+/// <summary>Which inspector a Visualise page shows.</summary>
+public enum VisualiseMode
+{
+    Lyrics,
+    Ruler,
+    DrumEffects,
+    Background
+}
+
+/// <summary>
+/// A visualise mode: the verse display above the timeline, with that mode's inspector. <see cref="Coming"/> describes
+/// what the mode will add in later phases.
+/// </summary>
+public sealed record VisualisePage(
+    string Title,
+    VisualiseMode Mode,
+    string Coming,
+    BeatGridViewModel Timeline,
+    DisplayEngine Display,
+    DisplaySettingsViewModel Settings)
+{
+    public bool IsLyrics => Mode == VisualiseMode.Lyrics;
+    public bool IsRuler => Mode == VisualiseMode.Ruler;
+    public bool IsBackground => Mode == VisualiseMode.Background;
+    public bool IsDrumEffects => Mode == VisualiseMode.DrumEffects;
+}
 
 public sealed class DebugPage;
-
-public sealed class LegacyDisplayPage;
 
 /// <summary>
 /// Two-way binding between a menu radio button and <see cref="MainViewModel.CurrentPage"/>: checked when the page

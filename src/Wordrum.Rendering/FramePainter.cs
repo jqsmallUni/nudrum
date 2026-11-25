@@ -1,0 +1,97 @@
+using SkiaSharp;
+
+namespace Wordrum.Rendering;
+
+/// <summary>What to draw. The preview shows everything; exports can leave the ruler out.</summary>
+public sealed record PaintOptions
+{
+    public static readonly PaintOptions Default = new();
+
+    public bool Background { get; init; } = true;
+    public bool Ruler { get; init; } = true;
+}
+
+/// <summary>
+/// The paint stage: draws a <see cref="FrameDescription"/> onto a Skia canvas in canvas units. The caller sets up the
+/// transform from canvas units to output pixels, so the same frame paints at any resolution.
+/// </summary>
+public static class FramePainter
+{
+    private static readonly SKColor RulerColour = new(0xF0, 0xEE, 0xE7);
+
+    public static void Paint(SKCanvas canvas, FrameDescription frame, PaintOptions? options = null)
+    {
+        options ??= PaintOptions.Default;
+        var area = new SKRect(0, 0, frame.Width, frame.Height);
+
+        int save = canvas.Save();
+        try
+        {
+            canvas.ClipRect(area);
+            using var paint = new SKPaint { IsAntialias = true };
+
+            if (options.Background)
+            {
+                paint.Color = frame.Background;
+                canvas.DrawRect(area, paint);
+            }
+
+            if (options.Ruler)
+            {
+                paint.Style = SKPaintStyle.Stroke;
+                foreach (RulerLine line in frame.RulerLines)
+                {
+                    paint.StrokeWidth = line.IsBar ? 2f : 1f;
+                    paint.Color = RulerColour.WithAlpha((byte)(line.Alpha * (line.IsBar ? 72 : 36)));
+                    canvas.DrawLine(line.X, 0, line.X, frame.Height, paint);
+                }
+                paint.Style = SKPaintStyle.Fill;
+            }
+
+            foreach (BandItem band in frame.Bands)
+            {
+                paint.Color = band.Colour.WithAlpha((byte)(band.Colour.Alpha * band.Alpha));
+                canvas.DrawRect(band.Rect, paint);
+            }
+
+            foreach (GlyphItem glyph in frame.Glyphs)
+            {
+                paint.Color = glyph.Colour.WithAlpha((byte)(glyph.Colour.Alpha * glyph.Alpha));
+                bool transformed = glyph.Clip is not null || glyph.Scale != 1;
+                if (transformed)
+                {
+                    canvas.Save();
+                    if (glyph.Clip is { } clip)
+                        canvas.ClipRect(clip);
+                    if (glyph.Scale != 1)
+                        canvas.Scale(glyph.Scale, glyph.Scale, glyph.Pivot.X, glyph.Pivot.Y);
+                }
+                canvas.DrawText(glyph.Blob, glyph.X, glyph.Y, paint);
+                if (transformed)
+                    canvas.Restore();
+            }
+        }
+        finally
+        {
+            canvas.RestoreToCount(save);
+        }
+    }
+
+    /// <summary>
+    /// Paints the frame centred in <paramref name="bounds"/>, scaled to fit with its aspect ratio kept, and returns
+    /// the transform used (canvas units to <paramref name="bounds"/>' space) for hit testing.
+    /// </summary>
+    public static SKMatrix PaintFitted(SKCanvas canvas, FrameDescription frame, SKRect bounds, PaintOptions? options = null)
+    {
+        float scale = Math.Min(bounds.Width / frame.Width, bounds.Height / frame.Height);
+        float dx = bounds.Left + (bounds.Width - frame.Width * scale) / 2;
+        float dy = bounds.Top + (bounds.Height - frame.Height * scale) / 2;
+        SKMatrix matrix = SKMatrix.CreateScaleTranslation(scale, scale, dx, dy);
+
+        int save = canvas.Save();
+        canvas.Concat(in matrix);
+        Paint(canvas, frame, options);
+        canvas.RestoreToCount(save);
+        return matrix;
+    }
+}

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Wordrum.Core.Model;
 using Wordrum.Core.Time;
 
@@ -63,6 +64,77 @@ public static class ProjectCommands
         {
             var sections = project.Song.Sections.RemoveAll(s => s.Id == id);
             return sections.Length == project.Song.Sections.Length ? project : project with { Song = project.Song with { Sections = sections } };
+        });
+
+    /// <summary>Changes the song-wide lyric display settings.</summary>
+    public static IEditCommand SetLyricDisplay(Func<LyricDisplay, LyricDisplay> update, string name = "Edit lyric display") => new EditCommand(
+        name,
+        ChangeScope.Look,
+        project =>
+        {
+            VisualLook look = project.Visualisation.Look;
+            LyricDisplay updated = update(look.LyricDisplay);
+            return updated == look.LyricDisplay
+                ? project
+                : project with { Visualisation = project.Visualisation with { Look = look with { LyricDisplay = updated } } };
+        });
+
+    /// <summary>Changes the default lyric style (the first one), creating it when the project has none yet.</summary>
+    public static IEditCommand SetDefaultStyle(Func<LyricStyle, LyricStyle> update, string name = "Edit lyric style") => new EditCommand(
+        name,
+        ChangeScope.Look | ChangeScope.Meta,
+        project =>
+        {
+            Typography typography = project.Visualisation.Look.Typography;
+            ImmutableArray<LyricStyle> styles = typography.Styles.IsDefault ? [] : typography.Styles;
+            LyricStyle current = styles.IsEmpty ? new LyricStyle { Name = "Default" } : styles[0];
+            LyricStyle updated = update(current);
+            if (updated == current)
+                return project;
+
+            if (styles.IsEmpty)
+            {
+                project = project.AllocateId(out int id);
+                styles = [updated with { Id = new StyleId(id) }];
+            }
+            else
+            {
+                styles = styles.SetItem(0, updated);
+            }
+
+            return project with
+            {
+                Visualisation = project.Visualisation with
+                {
+                    Look = project.Visualisation.Look with { Typography = typography with { Styles = styles } }
+                }
+            };
+        });
+
+    /// <summary>Changes the canvas size or background.</summary>
+    public static IEditCommand SetCanvas(Func<CanvasSettings, CanvasSettings> update, string name = "Edit canvas") => new EditCommand(
+        name,
+        ChangeScope.Layout,
+        project =>
+        {
+            VisualLayout layout = project.Visualisation.Layout;
+            CanvasSettings updated = update(layout.Canvas);
+            return updated == layout.Canvas
+                ? project
+                : project with { Visualisation = project.Visualisation with { Layout = layout with { Canvas = updated } } };
+        });
+
+    /// <summary>Changes the ruler tracks.</summary>
+    public static IEditCommand SetRuler(Func<RulerSettings, RulerSettings> update, string name = "Edit ruler") => new EditCommand(
+        name,
+        ChangeScope.Layout,
+        project =>
+        {
+            VisualLayout layout = project.Visualisation.Layout;
+            RulerSettings updated = update(layout.Ruler);
+            return updated == layout.Ruler
+                ? project
+                : project with { Visualisation = project.Visualisation with { Layout = layout with { Ruler = updated } } };
         });
 
     public static IEditCommand MoveSyllable(SyllableId id, Tick onset, Tick duration) => new EditCommand(

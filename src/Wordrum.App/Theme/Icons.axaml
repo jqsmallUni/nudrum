@@ -4,6 +4,7 @@
   <StreamGeometry x:Key="Icon.FilePlus">M15 2 H6 A2 2 0 0 0 4 4 V20 A2 2 0 0 0 6 22 H18 A2 2 0 0 0 20 20 V7 Z M14 2 V6 A2 2 0 0 0 16 8 H20 M9 15 H15 M12 18 V12</StreamGeometry>
   <StreamGeometry x:Key="Icon.FolderOpen">M6 14 L7.5 11.1 A2 2 0 0 1 9.24 10 H20 A2 2 0 0 1 21.94 12.5 L20.4 18.5 A2 2 0 0 1 18.45 20 H4 A2 2 0 0 1 2 18 V5 A2 2 0 0 1 4 3 H7.9 A2 2 0 0 1 9.59 3.9 L10.4 5.1 A2 2 0 0 0 12.07 6 H18 A2 2 0 0 1 20 8 V10</StreamGeometry>
   <StreamGeometry x:Key="Icon.Save">M15.2 3 A2 2 0 0 1 16.6 3.6 L20.4 7.4 A2 2 0 0 1 21 8.8 V19 A2 2 0 0 1 19 21 H5 A2 2 0 0 1 3 19 V5 A2 2 0 0 1 5 3 Z M17 21 V14 A1 1 0 0 0 16 13 H8 A1 1 0 0 0 7 14 V21 M7 3 V7 A1 1 0 0 0 8 8 H15</StreamGeometry>
+  <StreamGeometry x:Key="Icon.FileText">M15 2 H6 A2 2 0 0 0 4 4 V20 A2 2 0 0 0 6 22 H18 A2 2 0 0 0 20 20 V7 Z M14 2 V6 A2 2 0 0 0 16 8 H20 M10 9 H8 M16 13 H8 M16 17 H8</StreamGeometry>
   <StreamGeometry x:Key="Icon.Music">M9 18 V5 L21 3 V16 M3 18 A3 3 0 1 0 9 18 A3 3 0 1 0 3 18 M15 16 A3 3 0 1 0 21 16 A3 3 0 1 0 15 16</StreamGeometry>
   <StreamGeometry x:Key="Icon.Film">M5 3 H19 A2 2 0 0 1 21 5 V19 A2 2 0 0 1 19 21 H5 A2 2 0 0 1 3 19 V5 A2 2 0 0 1 5 3 Z M7 3 V21 M17 3 V21 M3 7.5 H7 M3 12 H21 M3 16.5 H7 M17 7.5 H21 M17 16.5 H21</StreamGeometry>
   <StreamGeometry x:Key="Icon.Activity">M22 12 H18 L15 21 L9 3 L6 12 H2</StreamGeometry>

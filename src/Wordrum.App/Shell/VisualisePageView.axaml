@@ -1,25 +1,22 @@
 <shell:InspectorPage xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:shell="clr-namespace:Wordrum.App.Shell"
+             xmlns:controls="clr-namespace:Wordrum.App.Controls"
              xmlns:timeline="clr-namespace:Wordrum.App.Controls.Timeline"
              x:Class="Wordrum.App.Shell.VisualisePageView"
              x:DataType="shell:VisualisePage"
              x:CompileBindings="True">
-  <!-- Visualise page: the verse stage above the timeline, the mode's inspector on the right. -->
+  <!-- Visualise page: the verse display above the timeline, the mode's inspector on the right. -->
   <Grid x:Name="PageGrid" ColumnDefinitions="*,8,300">
     <Grid RowDefinitions="*,260" RowSpacing="8">
       <Border Classes="panel" Background="{StaticResource Bg.Stage}" Padding="16">
         <Grid RowDefinitions="Auto,*">
-          <TextBlock Classes="caption" Text="PREVIEW · 16:9" Margin="2,0,0,8" />
-          <!-- The 16:9 canvas the verse renderer will draw into. -->
-          <Viewbox Grid.Row="1" Stretch="Uniform">
-            <Border Width="1920" Height="1080" Background="#050506" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="2" CornerRadius="8">
-              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
-                <TextBlock Text="Verse display" FontSize="64" FontWeight="Bold" HorizontalAlignment="Center" Foreground="{StaticResource Text.Muted}" />
-                <TextBlock Text="arrives in Phase 2" FontSize="36" HorizontalAlignment="Center" Foreground="{StaticResource Text.Muted}" />
-              </StackPanel>
-            </Border>
-          </Viewbox>
+          <TextBlock Classes="caption" Text="{Binding Settings.CanvasCaption}" Margin="2,0,0,8" />
+          <!-- Draws the canvas scaled to fit, letterboxed, at the playhead's time. -->
+          <controls:DisplayPreview Grid.Row="1" Engine="{Binding Display}" />
+          <TextBlock Grid.Row="1" IsVisible="{Binding !Settings.HasProject}" Classes="label"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Text="Create or open a project, then import a verse to see it here." />
         </Grid>
       </Border>
       <timeline:TimelinePanel Grid.Row="1" DataContext="{Binding Timeline}" />
@@ -29,12 +26,102 @@
 
     <Border Grid.Column="2" Classes="panel inspector">
       <ScrollViewer>
-        <StackPanel Margin="12,8,12,12">
-          <Expander Classes="fold" IsExpanded="True">
+        <StackPanel Margin="12,8,12,12" Spacing="4">
+
+          <!-- ============ Lyrics ============ -->
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsLyrics}">
+            <Expander.Header><TextBlock Classes="strong" Text="Verse" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Classes="label" TextWrapping="Wrap"
+                         Text="Until the Syllables stage arrives, open a verse saved by the Transcriber (.json). Its audio, beat grid, syllables and rhymes come with it; Save turns it into a Wordrum project." />
+              <Button Content="Open verse (JSON)…" HorizontalAlignment="Stretch" Command="{Binding Settings.Workspace.OpenVerseCommand}" />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsLyrics}">
+            <Expander.Header><TextBlock Classes="strong" Text="Entrance" /></Expander.Header>
+            <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+              <TextBlock Classes="label" Text="Transition" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Settings.TransitionKinds}" SelectedItem="{Binding Settings.Transition}" />
+              <TextBlock Grid.Row="1" Classes="label" Text="Runs over" VerticalAlignment="Center" />
+              <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Settings.TransitionSpans}" SelectedItem="{Binding Settings.TransitionSpan}" />
+              <TextBlock Grid.Row="2" Classes="label" Text="Lead-in (beats)" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.LeadInBeats}" Minimum="0" Maximum="8" Increment="0.25" FormatString="0.##" />
+            </Grid>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsLyrics}">
+            <Expander.Header><TextBlock Classes="strong" Text="Text" /></Expander.Header>
+            <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+              <TextBlock Classes="label" Text="Size (% height)" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Column="1" Value="{Binding Settings.SizePercent}" Minimum="1" Maximum="40" Increment="0.5" FormatString="0.##" />
+              <TextBlock Grid.Row="1" Classes="label" Text="Colour" VerticalAlignment="Center" />
+              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Settings.TextColour, UpdateSourceTrigger=LostFocus}" />
+              <TextBlock Grid.Row="2" Classes="label" Text="Axis fitting" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding Settings.AxisFitting}" />
+              <TextBlock Grid.Row="3" Classes="label" Text="Max weight" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Settings.Weight}" Minimum="100" Maximum="1000" Increment="50" FormatString="0" IsEnabled="{Binding Settings.AxisFitting}" />
+              <TextBlock Grid.Row="4" Classes="label" Text="Fit curve" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="4" Grid.Column="1" Value="{Binding Settings.FitCurve}" Minimum="0.1" Maximum="5" Increment="0.05" FormatString="0.##" IsEnabled="{Binding Settings.AxisFitting}" />
+              <TextBlock Grid.Row="5" Classes="label" Text="Max stretch" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="5" Grid.Column="1" Value="{Binding Settings.MaxStretch}" Minimum="0.5" Maximum="4" Increment="0.05" FormatString="0.##" />
+              <TextBlock Grid.Row="6" Classes="label" Text="Word gap (beats)" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="6" Grid.Column="1" Value="{Binding Settings.WordGapBeats}" Minimum="0" Maximum="1" Increment="0.01" FormatString="0.##" />
+            </Grid>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsLyrics}">
+            <Expander.Header><TextBlock Classes="strong" Text="Rows" /></Expander.Header>
+            <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+              <TextBlock Classes="label" Text="Spacing (% height)" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Column="1" Value="{Binding Settings.RowSpacingPercent}" Minimum="1" Maximum="50" Increment="0.5" FormatString="0.##" />
+              <TextBlock Grid.Row="1" Classes="label" Text="Rows kept" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.HistoryRows}" Minimum="1" Maximum="20" Increment="1" FormatString="0" />
+              <TextBlock Grid.Row="2" Classes="label" Text="Scroll (beats)" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.ScrollEaseBeats}" Minimum="0" Maximum="8" Increment="0.25" FormatString="0.##" />
+            </Grid>
+          </Expander>
+
+          <!-- ============ Ruler ============ -->
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsRuler}">
+            <Expander.Header><TextBlock Classes="strong" Text="Ruler" /></Expander.Header>
+            <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+              <TextBlock Classes="label" Text="Screen (beats)" VerticalAlignment="Center" ToolTip.Tip="How many beats span the screen width (S)" />
+              <NumericUpDown Grid.Column="1" Value="{Binding Settings.ScreenWidth}" Minimum="1" Maximum="64" Increment="1" FormatString="0.##" />
+              <TextBlock Grid.Row="1" Classes="label" Text="Loop (beats)" VerticalAlignment="Center" ToolTip.Tip="How many beats earlier each row above is (L)" />
+              <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.LoopWidth}" Minimum="0.5" Maximum="64" Increment="1" FormatString="0.##" />
+              <TextBlock Grid.Row="2" Classes="label" Text="Placement (%)" VerticalAlignment="Center" ToolTip.Tip="Where each row's first beat sits across the screen" />
+              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.PlacementPercent}" Minimum="0" Maximum="100" Increment="2.5" FormatString="0.##" />
+              <TextBlock Grid.Row="3" Classes="label" Text="Height (%)" VerticalAlignment="Center" ToolTip.Tip="Where the active row sits down the screen" />
+              <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Settings.VerticalPercent}" Minimum="0" Maximum="100" Increment="2.5" FormatString="0.##" />
+              <TextBlock Grid.Row="4" Grid.ColumnSpan="2" Classes="caption" TextWrapping="Wrap" Margin="0,4,0,0"
+                         Text="One value for the whole song for now. A word appears on the row whose loop it starts in, and the rest of its phrase stays on that row while it fits." />
+            </Grid>
+          </Expander>
+
+          <!-- ============ Background ============ -->
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsBackground}">
+            <Expander.Header><TextBlock Classes="strong" Text="Canvas" /></Expander.Header>
+            <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+              <TextBlock Classes="label" Text="Preset" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <Button Content="16:9" Command="{Binding Settings.LandscapeCommand}" />
+                <Button Content="9:16" Command="{Binding Settings.PortraitCommand}" />
+              </StackPanel>
+              <TextBlock Grid.Row="1" Classes="label" Text="Width" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.CanvasWidth}" Minimum="64" Maximum="8192" Increment="8" FormatString="0" />
+              <TextBlock Grid.Row="2" Classes="label" Text="Height" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.CanvasHeight}" Minimum="64" Maximum="8192" Increment="8" FormatString="0" />
+              <TextBlock Grid.Row="3" Classes="label" Text="Background" VerticalAlignment="Center" />
+              <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Settings.BackgroundColour, UpdateSourceTrigger=LostFocus}" />
+            </Grid>
+          </Expander>
+
+          <!-- ============ Coming next, per mode ============ -->
+          <Expander Classes="fold" IsExpanded="{Binding IsDrumEffects}">
             <Expander.Header>
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <TextBlock Classes="strong" Text="{Binding Title}" />
-                <TextBlock Classes="caption" Text="not built yet" VerticalAlignment="Center" />
+                <TextBlock Classes="strong" Text="Coming later" />
               </StackPanel>
             </Expander.Header>
             <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding Coming}" />

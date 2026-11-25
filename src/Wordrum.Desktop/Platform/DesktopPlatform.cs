@@ -12,8 +12,25 @@ public sealed class DesktopPlatform(string? startupProjectPath) : IPlatform
 
     public IBackgroundRunner BackgroundRunner { get; } = new ThreadPoolBackgroundRunner();
 
-    public IProjectStorage? StartupProject { get; } =
-        startupProjectPath is null ? null : new FolderProjectStorage(startupProjectPath);
+    /// <summary>A <c>.wordrum</c> folder, or a Transcriber verse file (<c>.json</c>).</summary>
+    public IProjectStorage? StartupProject { get; } = startupProjectPath switch
+    {
+        null => null,
+        _ when startupProjectPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) => new VerseFileStorage(startupProjectPath),
+        _ => new FolderProjectStorage(startupProjectPath)
+    };
+
+    public async Task<IProjectStorage?> PickVerseFileAsync(IStorageProvider storageProvider)
+    {
+        IReadOnlyList<IStorageFile> files = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open verse (Transcriber JSON)",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Verse") { Patterns = ["*.json"] }]
+        });
+        string? path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        return path is null ? null : new VerseFileStorage(path);
+    }
 
     public IAudioOutput CreateAudioOutput() => new WasapiAudioOutput();
 

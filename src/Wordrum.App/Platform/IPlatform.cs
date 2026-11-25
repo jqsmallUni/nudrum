@@ -22,6 +22,12 @@ public interface IPlatform
     /// <summary>Asks which existing project to open. Null when the user cancels.</summary>
     Task<IProjectStorage?> PickExistingProjectAsync(IStorageProvider storageProvider);
 
+    /// <summary>
+    /// Asks for a verse file saved by the Transcriber (<c>.json</c>) and returns it as a read-only project source
+    /// (see <see cref="Wordrum.Core.Import.LegacyJsonImporter"/>). Null when the user cancels.
+    /// </summary>
+    Task<IProjectStorage?> PickVerseFileAsync(IStorageProvider storageProvider);
+
     /// <summary>A project passed on the command line, if any.</summary>
     IProjectStorage? StartupProject { get; }
 }

@@ -83,4 +83,99 @@ public class LegacyJsonImporterTests
     {
         Assert.Throws<FormatException>(() => LegacyJsonImporter.Import("{}"));
     }
+    // ---------- The full Transcriber format ----------
+
+    // First beat at 10 s, 8 beats to 14 s (120 BPM). Note 2 is a rest; grouping "1a" spans notes 3–4.
+    private const string ProjectJson = """
+        {
+          "name": "Song",
+          "paths": ["C:/x/song.txt", "C:/x/song.mp3"],
+          "timing": [10.0, 14.0, 8],
+          "syllables": [["Mys", "tiques", "ga", "lore,"], ["more"]],
+          "notes": [
+            ["Mys",     0, 1, 1, 2, false, "white", 0, []],
+            ["tiques",  1, 2, 1, 2, true,  "#23292E", 0, []],
+            ["",        1, 1, 1, 1, false, "white", 0, []],
+            ["ga",      2, 1, 1, 2, false, "#23292E", 0, []],
+            ["lore,",   5, 2, 1, 2, true,  "#831818", 0, ["adlib"]],
+            ["more",    4, 1, 1, 1, true,  "#831818", -12, []]
+          ],
+          "groupings": [["1a", 3, 4, "#008080"]]
+        }
+        """;
+
+    [Fact]
+    public void Timing_gives_the_beat_grid()
+    {
+        Project project = LegacyJsonImporter.Import(ProjectJson);
+
+        BeatSection section = Assert.Single(project.Song.TempoMap.Sections);
+        Assert.Equal(10.0, section.DownbeatSeconds, 9);
+        Assert.Equal(120, section.Bpm, 6);
+        Assert.Equal(2, section.Bars);
+        Assert.Equal(Tick.FromBeats(8), project.Song.Sections[0].End);
+        Assert.Equal(12.0, project.Song.TempoMap.SecondsAt(project.Song.Lyrics.AllSyllables().Last().Onset), 9);
+    }
+
+    [Fact]
+    public void Name_and_audio_path_come_from_the_file()
+    {
+        Project project = LegacyJsonImporter.Import(ProjectJson);
+
+        Assert.Equal("Song", project.Meta.Name);
+        Assert.Equal("C:/x/song.mp3", project.Song.Audio?.Path);
+        Assert.Equal(new LegacyVerseInfo("Song", "C:/x/song.txt", "C:/x/song.mp3"), LegacyJsonImporter.ReadInfo(ProjectJson));
+    }
+
+    [Fact]
+    public void Lines_come_from_the_syllables_and_words_from_the_lyrics_text()
+    {
+        Project project = LegacyJsonImporter.Import(ProjectJson, new LegacyImportOptions { LyricsText = "Mystiques galore,\nmore" });
+
+        Lyrics lyrics = project.Song.Lyrics;
+        Assert.Equal(["Mystiques", "galore"], lyrics.Phrases[0].Words.Select(w => w.Text));
+        Assert.Equal(",", lyrics.Phrases[0].Words[1].Punctuation);
+        Assert.Equal(["more"], lyrics.Phrases[1].Words.Select(w => w.Text));
+    }
+
+    [Fact]
+    public void Without_lyrics_text_each_syllable_is_a_word()
+    {
+        Project project = LegacyJsonImporter.Import(ProjectJson);
+
+        Assert.Equal(["Mys", "tiques", "ga", "lore"], project.Song.Lyrics.Phrases[0].Words.Select(w => w.Text));
+    }
+
+    [Fact]
+    public void Word_matching_finds_a_verse_that_starts_part_way_through_the_text()
+    {
+        string text = "First verse words here\nand a second line\n\nMystiques galore,\nmore";
+        Project project = LegacyJsonImporter.Import(ProjectJson, new LegacyImportOptions { LyricsText = text });
+
+        Assert.Equal(["Mystiques", "galore"], project.Song.Lyrics.Phrases[0].Words.Select(w => w.Text));
+    }
+
+    [Fact]
+    public void A_dominant_grey_means_no_rhyme_and_groupings_become_groups()
+    {
+        // "#23292E" marks two of five syllables and is grey, so it is this file's plain colour.
+        string json = ProjectJson.Replace("\"white\", 0, []],\n            [\"tiques\"", "\"#23292E\", 0, []],\n            [\"tiques\"");
+        Project project = LegacyJsonImporter.Import(json);
+
+        Assert.Equal(["#831818", "1a"], project.Song.Rhymes.Select(g => g.Name));
+        Assert.Equal(2, project.Song.Rhymes[1].Members.Length); // "ga" and "lore", skipping no rest in 3–4
+        Assert.Equal(["#831818", "#008080"], project.Visualisation.Look.Typography.RhymeStyles.Select(s => s.Colour));
+    }
+
+    [Fact]
+    public void Reads_the_oldest_note_layout()
+    {
+        const string json = """{ "notes": [["To", 0.5, 0.25, false, "white"], ["my", 0.75, 0.25, true, "#ff8080"]] }""";
+        Project project = LegacyJsonImporter.Import(json);
+
+        Syllable my = project.Song.Lyrics.AllSyllables().Last();
+        Assert.Equal(Tick.FromBeats(0.75), my.Onset);
+        Assert.Equal(Tick.FromBeats(0.25), my.Duration);
+        Assert.Single(project.Song.Rhymes);
+    }
 }

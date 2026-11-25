@@ -10,10 +10,15 @@
         <PackageVersion Include="Avalonia" Version="$(AvaloniaVersion)" />
         <PackageVersion Include="Avalonia.Controls.ColorPicker" Version="$(AvaloniaVersion)" />
         <PackageVersion Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+        <PackageVersion Include="Avalonia.Browser" Version="$(AvaloniaVersion)" />
         <PackageVersion Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
         <PackageVersion Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
         <PackageVersion Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
         <PackageVersion Include="SkiaSharp" Version="4.148.0" />
+        <!-- The version Avalonia 11.3 uses. SkiaSharp.HarfBuzz 4.x would need HarfBuzzSharp 14, so Layout shapes through HarfBuzzSharp directly. -->
+        <PackageVersion Include="HarfBuzzSharp" Version="8.3.1.1" />
+        <!-- Avalonia.Browser brings the 2.88 native Skia; the browser head pins the one matching SkiaSharp above. -->
+        <PackageVersion Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.148.0" />
         <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.0" />
         <PackageVersion Include="NAudio" Version="2.2.1" />
     </ItemGroup>

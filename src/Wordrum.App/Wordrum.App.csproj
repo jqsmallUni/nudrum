@@ -3,10 +3,6 @@
     <!-- Shared Avalonia UI. Platform heads (Wordrum.Desktop, later Wordrum.Browser) start it. -->
 
     <ItemGroup>
-        <AvaloniaResource Include="Resources\Fonts\RobotoVariable.ttf" />
-    </ItemGroup>
-
-    <ItemGroup>
         <PackageReference Include="Avalonia" />
         <PackageReference Include="Avalonia.Controls.ColorPicker" />
         <PackageReference Include="Avalonia.Themes.Fluent" />
@@ -20,6 +16,8 @@
         <ProjectReference Include="..\Wordrum.Core\Wordrum.Core.csproj" />
         <ProjectReference Include="..\Wordrum.Audio\Wordrum.Audio.csproj" />
         <ProjectReference Include="..\Wordrum.Export\Wordrum.Export.csproj" />
+        <ProjectReference Include="..\Wordrum.Layout\Wordrum.Layout.csproj" />
+        <ProjectReference Include="..\Wordrum.Rendering\Wordrum.Rendering.csproj" />
     </ItemGroup>
 
 </Project>

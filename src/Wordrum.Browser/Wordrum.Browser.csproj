@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+    <!--
+        WebAssembly head (Docs/PLAN.md §2.1): runs the shared app in a browser tab, with Web Audio for decoding and
+        playback. Needs the wasm-tools workload. Start it with "dotnet run" in this folder and open the URL it prints.
+    -->
+
+    <PropertyGroup>
+        <TargetFramework>net9.0-browser</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia.Browser" />
+        <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Wordrum.App\Wordrum.App.csproj" />
+    </ItemGroup>
+
+</Project>

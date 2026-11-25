@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        Evaluate and paint stages of the display engine (Docs/PLAN.md §6): a pure function from a compiled scene and a
+        time to a frame description, and a Skia painter for it. Shared by the preview and export; no Avalonia.
+    -->
+
+    <PropertyGroup>
+        <IsAotCompatible>true</IsAotCompatible>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="SkiaSharp" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Wordrum.Layout\Wordrum.Layout.csproj" />
+    </ItemGroup>
+
+</Project>

@@ -10,6 +10,12 @@ public interface IProjectStorage
 {
     string DisplayName { get; }
 
+    /// <summary>
+    /// False for a source that can be opened but not written, such as a Transcriber verse file: saving then creates a
+    /// new project package instead.
+    /// </summary>
+    bool CanSave => true;
+
     Task<Project> LoadAsync(CancellationToken cancellationToken = default);
 
     Task SaveAsync(Project project, CancellationToken cancellationToken = default);

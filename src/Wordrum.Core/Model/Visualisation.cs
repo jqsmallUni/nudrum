@@ -68,6 +68,54 @@ public sealed record WordRow
 public sealed record VisualLook
 {
     public Typography Typography { get; init; } = new();
+    public LyricDisplay LyricDisplay { get; init; } = new();
+}
+
+/// <summary>How a syllable appears. Docs/PLAN.md §6.6; Stretch and Typewriter arrive in Phase 5.</summary>
+public enum TransitionKind
+{
+    /// <summary>Appears at once when its span starts.</summary>
+    Cut,
+    Fade,
+
+    /// <summary>Karaoke wipe: a clip edge moves left to right.</summary>
+    Wipe,
+
+    /// <summary>Grows from small to full size with a slight overshoot.</summary>
+    Pop
+}
+
+/// <summary>The time a transition runs over.</summary>
+public enum TransitionSpan
+{
+    LeadIn,
+    Duration,
+    LeadInAndDuration
+}
+
+/// <summary>
+/// Song-wide lyric display settings. Phase 5 turns the ones that change over time into tracks (Docs/PLAN.md §5.1);
+/// until then each is one value for the whole song.
+/// </summary>
+public sealed record LyricDisplay
+{
+    public TransitionKind Transition { get; init; } = TransitionKind.Fade;
+    public TransitionSpan TransitionSpan { get; init; } = TransitionSpan.LeadIn;
+
+    /// <summary>Distance between rows, as a fraction of the canvas height.</summary>
+    public double RowSpacing { get; init; } = 0.11;
+
+    /// <summary>Rows kept on screen above the active row before they fade out.</summary>
+    public int HistoryRows { get; init; } = 4;
+
+    /// <summary>Space left after the last syllable of each word, in beats.</summary>
+    public double WordGapBeats { get; init; } = 0.06;
+
+    /// <summary>How long the display takes to scroll to the next row, in beats.</summary>
+    public double ScrollEaseBeats { get; init; } = 1;
+
+    /// <summary>Used for syllables whose own lead-in isn't set, in beats.</summary>
+    public double DefaultLeadInBeats { get; init; } = 0.5;
 }
 
 public sealed record Typography
@@ -93,7 +141,20 @@ public sealed record LyricStyle
     public FontId? Font { get; init; }
     public double Size { get; init; } = 0.06;
     public string Fill { get; init; } = "#FFFFFF";
+
+    /// <summary>
+    /// Fit each syllable to its slot by moving the variable-font weight and width axes as well as stretching it.
+    /// Off, or on a font without those axes, it is stretched only.
+    /// </summary>
     public bool AxisFitting { get; init; } = true;
+
+    /// <summary>The heaviest weight (<c>wght</c>) axis fitting uses, for syllables with plenty of room.</summary>
+    public double Weight { get; init; } = 900;
+
+    /// <summary>The shape of the axis-fitting curve. Higher moves to heavy and narrow sooner.</summary>
+    public double FitCurve { get; init; } = 1.65;
+
+    /// <summary>The most a word's last syllable is stretched; past this it stays narrower than its slot.</summary>
     public double MaxScaleX { get; init; } = 1.3;
 }
 
@@ -109,6 +170,8 @@ public sealed record RhymeStyle
     public RhymeGroupId Group { get; init; }
     public string Colour { get; init; } = "#FFFFFF";
     public HighlightMode Mode { get; init; }
-    public double Padding { get; init; }
+
+    /// <summary>Space around the highlighted text, as a fraction of the canvas height.</summary>
+    public double Padding { get; init; } = 0.003;
     public bool Visible { get; init; } = true;
 }

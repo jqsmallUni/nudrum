@@ -14,10 +14,15 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        IPlatform platform = Platform ?? throw new InvalidOperationException("App.Platform must be set by the platform head before starting.");
+        switch (ApplicationLifetime)
         {
-            IPlatform platform = Platform ?? throw new InvalidOperationException("App.Platform must be set by the platform head before starting.");
-            desktop.MainWindow = new MainWindow(new MainViewModel(platform));
+            case IClassicDesktopStyleApplicationLifetime desktop:
+                desktop.MainWindow = new MainWindow(new MainViewModel(platform));
+                break;
+            case ISingleViewApplicationLifetime singleView: // the browser
+                singleView.MainView = new MainView(new MainViewModel(platform));
+                break;
         }
 
         base.OnFrameworkInitializationCompleted();

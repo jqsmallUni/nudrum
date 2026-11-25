@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        Compile stage of the display engine: ruler geometry, text shaping and fitting, row choice → CompiledScene
+        (Docs/PLAN.md §6). Uses Skia and HarfBuzz for text only; no Avalonia, so it runs headless and in the browser.
+    -->
+
+    <PropertyGroup>
+        <IsAotCompatible>true</IsAotCompatible>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Wordrum.Layout.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The default lyric font, embedded so every head (and the tests) has it without file access. -->
+        <EmbeddedResource Include="Fonts\RobotoVariable.ttf" LogicalName="Wordrum.Layout.Fonts.RobotoVariable.ttf" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="SkiaSharp" />
+        <PackageReference Include="HarfBuzzSharp" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Wordrum.Core\Wordrum.Core.csproj" />
+    </ItemGroup>
+
+</Project>

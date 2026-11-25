@@ -5,6 +5,7 @@ using Wordrum.App.Platform;
 using Wordrum.App.Shell;
 using Wordrum.App.Stages;
 using Wordrum.App.Stages.BeatGrid;
+using Wordrum.App.Stages.Visualise;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Time;
 
@@ -23,6 +24,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Workspace = new ProjectWorkspace(platform);
         ProjectStage = new ProjectStageViewModel(Workspace);
         BeatGrid = new BeatGridViewModel(Workspace);
+        Display = new DisplayEngine(Workspace, platform.BackgroundRunner);
+        DisplaySettings = new DisplaySettingsViewModel(Workspace);
         pages = new()
         {
             [AppPage.BeatMap] = BeatGrid,
@@ -30,17 +33,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 "Syllable transcription arrives in Phase 4: type or paste the lyrics, split them into syllables, then place each syllable's onset and length on this timeline.", BeatGrid),
             [AppPage.Drums] = new TranscribePage("Drums",
                 "Drum transcription arrives in Phase 6: kick, snare and hi-hat lanes on this timeline, with quantise and swing.", BeatGrid),
-            [AppPage.Lyrics] = new VisualisePage("Lyrics",
-                "The verse display arrives in Phase 2. This panel will edit the selected syllable: timing, sound, rhyme group, style and transition.", BeatGrid),
-            [AppPage.Ruler] = new VisualisePage("Ruler",
-                "Ruler keyframes (screen width, loop width, placement) arrive with the verse display in Phase 2.", BeatGrid),
-            [AppPage.DrumEffects] = new VisualisePage("Drum effects",
-                "Drum hit effects arrive in Phase 6, once drums are transcribed.", BeatGrid),
-            [AppPage.Background] = new VisualisePage("Background",
-                "Background, canvas size and default typography arrive with the verse display in Phase 2.", BeatGrid),
+            [AppPage.Lyrics] = new VisualisePage("Lyrics", VisualiseMode.Lyrics,
+                "Phase 5 adds selecting syllables on the display, per-syllable styles and transitions, rhyme groups and row choice.", BeatGrid, Display, DisplaySettings),
+            [AppPage.Ruler] = new VisualisePage("Ruler", VisualiseMode.Ruler,
+                "Phase 5 adds keyframes, so the ruler can change across the song, and handles to drag on the display.", BeatGrid, Display, DisplaySettings),
+            [AppPage.DrumEffects] = new VisualisePage("Drum effects", VisualiseMode.DrumEffects,
+                "Drum hit effects arrive in Phase 6, once drums are transcribed.", BeatGrid, Display, DisplaySettings),
+            [AppPage.Background] = new VisualisePage("Background", VisualiseMode.Background,
+                "Phase 5 adds fonts and keyframed background colour.", BeatGrid, Display, DisplaySettings),
             [AppPage.Settings] = ProjectStage,
             [AppPage.Debug] = new DebugPage(),
-            [AppPage.LegacyDisplay] = new LegacyDisplayPage(),
         };
 
         Workspace.Transport.PropertyChanged += OnTransportChanged;
@@ -57,6 +59,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ProjectStageViewModel ProjectStage { get; }
 
     public BeatGridViewModel BeatGrid { get; }
+
+    /// <summary>Compiles the verse display for the open project; every Visualise page shows its scene.</summary>
+    public DisplayEngine Display { get; }
+
+    public DisplaySettingsViewModel DisplaySettings { get; }
 
     /// <summary>The view model the centre and inspector show; the window picks a view for it by type.</summary>
     public object CurrentPageViewModel => pages[CurrentPage];
@@ -128,5 +135,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(TempoText));
     }
 
-    public void Dispose() => Workspace.Dispose();
+    public void Dispose()
+    {
+        Display.Dispose();
+        Workspace.Dispose();
+    }
 }

@@ -68,7 +68,7 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     partial void OnStatusChanged(string value) => DebugOutput.WriteLine(value);
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(SaveCommand), nameof(ImportAudioCommand))]
+    [NotifyCanExecuteChangedFor(nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenVerseCommand), nameof(SaveCommand), nameof(ImportAudioCommand))]
     private bool isBusy;
 
     public ProjectWorkspace(IPlatform platform)
@@ -136,6 +136,12 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
         if (Session is null || Storage is null)
             return;
 
+        if (!Storage.CanSave)
+        {
+            await RunBusyAsync("Saving as a Wordrum project…", SaveAsNewPackageAsync);
+            return;
+        }
+
         await RunBusyAsync("Saving…", async () =>
         {
             await SaveSnapshotAsync();
@@ -160,6 +166,11 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     {
         if (ui is null || Storage is null || Session is null)
             return;
+        if (!Storage.CanSave)
+        {
+            Status = "Save this verse as a Wordrum project first, then import audio into it.";
+            return;
+        }
 
         IReadOnlyList<IStorageFile> files = await ui.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -199,6 +210,62 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
             await SaveSnapshotAsync();
             Status = $"Imported {file.Name} ({FormatDuration(decoded.DurationSeconds)}) and saved.";
         });
+    }
+
+    /// <summary>
+    /// Opens a verse file saved by the Transcriber as a new, unsaved project: its beat grid, lyrics, rhymes and audio.
+    /// Saving it creates a Wordrum project package. Temporary, until the Lyrics and Syllables stages exist.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanStartFileOperation))]
+    private async Task OpenVerseAsync()
+    {
+        if (ui is null || !await ConfirmCloseAsync())
+            return;
+
+        IProjectStorage? target = await RunGuardedAsync(() => platform.PickVerseFileAsync(ui.StorageProvider));
+        if (target is not null)
+            await RunBusyAsync($"Opening {target.DisplayName}…", () => OpenAsync(target));
+    }
+
+    /// <summary>Saves a project opened from a read-only source into a new package, copying its audio in.</summary>
+    private async Task SaveAsNewPackageAsync()
+    {
+        if (ui is null || Session is null || Storage is null)
+            return;
+
+        IProjectStorage? target = await RunGuardedAsync(() => platform.PickNewProjectAsync(ui.StorageProvider, Session.Current.Meta.Name));
+        if (target is null)
+            return;
+
+        if (Session.Current.Song.Audio is { } audio)
+        {
+            try
+            {
+                string relativePath;
+                await using (Stream source = await Storage.OpenFileAsync(audio.Path))
+                    relativePath = await target.ImportFileAsync(source, Path.GetFileName(audio.Path), ProjectPackage.AudioFolderName);
+                string hash;
+                await using (Stream copy = await target.OpenFileAsync(relativePath))
+                    hash = await ContentHash.Sha256Async(copy);
+                Execute(ProjectCommands.SetAudio(audio with
+                {
+                    Path = relativePath,
+                    ContentHash = hash,
+                    DurationSeconds = Audio?.DurationSeconds ?? audio.DurationSeconds,
+                    SampleRate = Audio?.SampleRate ?? audio.SampleRate
+                }));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                DebugOutput.WriteLine(e);
+                Execute(ProjectCommands.SetAudio(null));
+                Report($"The audio couldn't be copied into the project ({e.Message}), so it was saved without it.");
+            }
+        }
+
+        Storage = target;
+        await SaveSnapshotAsync();
+        Status = $"Saved as {target.DisplayName}.";
     }
 
     [RelayCommand]
@@ -242,7 +309,9 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
         Transport.Load(null);
         Transport.SetBeatGrid(project.Song.TempoMap);
         ProjectChanged?.Invoke(this, new ProjectChangedEventArgs(ChangeScope.All, ChangeKind.Replace));
-        Status = $"Opened {target.DisplayName}.";
+        Status = target.CanSave
+            ? $"Opened {target.DisplayName}."
+            : $"Opened the verse {target.DisplayName}. Save to make it a Wordrum project.";
 
         if (project.Song.Audio is { } source)
         {
