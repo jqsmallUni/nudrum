@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Wordrum.App.Stages.BeatGrid;
+using Wordrum.App.Stages.Export;
 using Wordrum.App.Stages.Visualise;
 using Wordrum.App.Workspace;
 
@@ -17,6 +18,7 @@ public enum AppPage
     Ruler,
     DrumEffects,
     Background,
+    Export,
     Settings,
     Debug
 }
@@ -30,7 +32,8 @@ public enum VisualiseMode
     Lyrics,
     Ruler,
     DrumEffects,
-    Background
+    Background,
+    Export
 }
 
 /// <summary>
@@ -43,8 +46,10 @@ public sealed record VisualisePage(
     string Coming,
     BeatGridViewModel Timeline,
     DisplayEngine Display,
-    DisplaySettingsViewModel Settings)
+    DisplaySettingsViewModel Settings,
+    ExportViewModel Export)
 {
+    public bool IsExport => Mode == VisualiseMode.Export;
     public bool IsLyrics => Mode == VisualiseMode.Lyrics;
     public bool IsRuler => Mode == VisualiseMode.Ruler;
     public bool IsBackground => Mode == VisualiseMode.Background;

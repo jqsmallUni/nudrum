@@ -143,4 +143,29 @@ public class DisplayTests
         vm.DisplaySettings.BackgroundColour = "#172320";
         Assert.Equal("#172320", vm.DisplaySettings.BackgroundColour);
     }
+
+    [Fact]
+    public async Task Export_offers_the_verse_and_writes_every_frame_with_its_audio()
+    {
+        var (vm, platform) = await OpenVerseAsync();
+        Stages.Export.ExportViewModel export = vm.Export;
+
+        Assert.Equal(["Test verse", "Whole song"], export.Ranges.Select(r => r.Name));
+        Assert.Equal(2.0m, export.StartSeconds);                 // the verse: bar 1 at 2 s…
+        Assert.Equal(6.0m, export.EndSeconds);                   // …to the end of its 2 bars
+        Assert.Equal(1080, export.SelectedSize!.ShortSide);
+        Assert.Equal("0:04.0 long · 120 frames", export.RangeSummary);
+
+        export.SelectedSize = export.Sizes[0];                   // 720p keeps the test quick
+        await export.ExportCommand.ExecuteAsync(null);
+
+        CountingEncoder encoder = platform.FakeExport.LastEncoder!;
+        Assert.Equal(120, encoder.Frames);
+        Assert.True(encoder.Finished);
+        Assert.Equal((1280, 720), (encoder.Settings!.Width, encoder.Settings.Height));
+        Assert.NotNull(encoder.Settings.Audio);
+        Assert.Equal(2.0, encoder.Settings.AudioStartSeconds, 9);
+        Assert.Contains("Exported", vm.Workspace.Status);
+        Assert.False(export.IsExporting);
+    }
 }

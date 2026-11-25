@@ -92,6 +92,9 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
 
     public void AttachUi(IWorkspaceUi windowUi) => ui = windowUi;
 
+    /// <summary>The window's pickers and prompts, once attached.</summary>
+    public IWorkspaceUi? Ui => ui;
+
     public bool Execute(IEditCommand command) => Session?.Execute(command) ?? false;
 
     public async Task OpenStartupProjectAsync()

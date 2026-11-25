@@ -114,12 +114,12 @@
               <TextBlock Classes="navlabel" Text="Open verse…" />
             </StackPanel>
           </Button>
-          <Button Classes="nav" ToolTip.Tip="Export video (arrives in Phase 3)" AutomationProperties.Name="Export video" IsEnabled="False" ToolTip.ShowOnDisabled="True">
+          <RadioButton Classes="nav" GroupName="Pages" ToolTip.Tip="Export video" AutomationProperties.Name="Export video" IsChecked="{Binding CurrentPage, Converter={x:Static shell:PageEqualsConverter.Instance}, ConverterParameter={x:Static shell:AppPage.Export}}">
             <StackPanel Orientation="Horizontal" Spacing="12">
               <controls:LucideIcon Data="{StaticResource Icon.Film}" Width="20" Height="20" />
               <TextBlock Classes="navlabel" Text="Export video" />
             </StackPanel>
-          </Button>
+          </RadioButton>
           <Border Classes="divider" Background="#2E2E2E" Margin="12,8" />
           <RadioButton Classes="nav" GroupName="Pages" ToolTip.Tip="Beat map" AutomationProperties.Name="Beat map" IsChecked="{Binding CurrentPage, Converter={x:Static shell:PageEqualsConverter.Instance}, ConverterParameter={x:Static shell:AppPage.BeatMap}}">
             <StackPanel Orientation="Horizontal" Spacing="12">
@@ -217,13 +217,13 @@
 
         <Border Grid.Column="4" Classes="pill">
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <Button IsEnabled="False" ToolTip.Tip="Aspect ratio and size arrive with the verse display (Phase 2)" ToolTip.ShowOnDisabled="True" Height="36">
+            <Button Command="{Binding ShowPageCommand}" CommandParameter="{x:Static shell:AppPage.Background}" ToolTip.Tip="Canvas size and aspect ratio" Height="36">
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <TextBlock Text="16:9" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding DisplaySettings.AspectLabel}" VerticalAlignment="Center" />
                 <controls:LucideIcon Data="{StaticResource Icon.ChevronDown}" Width="16" Height="16" />
               </StackPanel>
             </Button>
-            <Button Classes="primary" IsEnabled="False" Height="36" ToolTip.Tip="Video export arrives in Phase 3" ToolTip.ShowOnDisabled="True">
+            <Button Classes="primary" Height="36" Command="{Binding ShowPageCommand}" CommandParameter="{x:Static shell:AppPage.Export}" ToolTip.Tip="Export video">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <controls:LucideIcon Data="{StaticResource Icon.Film}" />
                 <TextBlock Text="Export" VerticalAlignment="Center" />

@@ -5,6 +5,7 @@ using Wordrum.App.Platform;
 using Wordrum.App.Shell;
 using Wordrum.App.Stages;
 using Wordrum.App.Stages.BeatGrid;
+using Wordrum.App.Stages.Export;
 using Wordrum.App.Stages.Visualise;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Time;
@@ -26,6 +27,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         BeatGrid = new BeatGridViewModel(Workspace);
         Display = new DisplayEngine(Workspace, platform.BackgroundRunner);
         DisplaySettings = new DisplaySettingsViewModel(Workspace);
+        Export = new ExportViewModel(Workspace, Display, platform);
         pages = new()
         {
             [AppPage.BeatMap] = BeatGrid,
@@ -34,13 +36,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             [AppPage.Drums] = new TranscribePage("Drums",
                 "Drum transcription arrives in Phase 6: kick, snare and hi-hat lanes on this timeline, with quantise and swing.", BeatGrid),
             [AppPage.Lyrics] = new VisualisePage("Lyrics", VisualiseMode.Lyrics,
-                "Phase 5 adds selecting syllables on the display, per-syllable styles and transitions, rhyme groups and row choice.", BeatGrid, Display, DisplaySettings),
+                "Phase 5 adds selecting syllables on the display, per-syllable styles and transitions, rhyme groups and row choice.", BeatGrid, Display, DisplaySettings, Export),
             [AppPage.Ruler] = new VisualisePage("Ruler", VisualiseMode.Ruler,
-                "Phase 5 adds keyframes, so the ruler can change across the song, and handles to drag on the display.", BeatGrid, Display, DisplaySettings),
+                "Phase 5 adds keyframes, so the ruler can change across the song, and handles to drag on the display.", BeatGrid, Display, DisplaySettings, Export),
             [AppPage.DrumEffects] = new VisualisePage("Drum effects", VisualiseMode.DrumEffects,
-                "Drum hit effects arrive in Phase 6, once drums are transcribed.", BeatGrid, Display, DisplaySettings),
+                "Drum hit effects arrive in Phase 6, once drums are transcribed.", BeatGrid, Display, DisplaySettings, Export),
             [AppPage.Background] = new VisualisePage("Background", VisualiseMode.Background,
-                "Phase 5 adds fonts and keyframed background colour.", BeatGrid, Display, DisplaySettings),
+                "Phase 5 adds fonts and keyframed background colour.", BeatGrid, Display, DisplaySettings, Export),
+            [AppPage.Export] = new VisualisePage("Export", VisualiseMode.Export,
+                "Phase 6 adds text-only and drums-only layers; the browser gets H.264 export through WebCodecs later.", BeatGrid, Display, DisplaySettings, Export),
             [AppPage.Settings] = ProjectStage,
             [AppPage.Debug] = new DebugPage(),
         };
@@ -64,6 +68,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public DisplayEngine Display { get; }
 
     public DisplaySettingsViewModel DisplaySettings { get; }
+
+    public ExportViewModel Export { get; }
+
+    [RelayCommand]
+    private void ShowPage(AppPage page) => CurrentPage = page;
 
     /// <summary>The view model the centre and inspector show; the window picks a view for it by type.</summary>
     public object CurrentPageViewModel => pages[CurrentPage];

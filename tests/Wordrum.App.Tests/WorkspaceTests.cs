@@ -166,6 +166,24 @@ public class WorkspaceTests
     }
 
     [Fact]
+    public async Task A_beat_section_is_added_at_the_playhead_before_the_first()
+    {
+        var (vm, platform, _) = await OpenAsync(SongWithGrid() with
+        {
+            Song = SongWithGrid().Song with { TempoMap = TempoMap.Constant(120, downbeatSeconds: 5, bars: 2) }
+        });
+        platform.Output.PositionSeconds = 1;
+        vm.Workspace.Transport.Refresh();
+
+        vm.BeatGrid.AddBeatSectionCommand.Execute(null);
+
+        TempoMap map = vm.Workspace.Project!.Song.TempoMap;
+        Assert.Equal(2, map.Sections.Length);
+        Assert.Equal(1.0, map.Sections[0].DownbeatSeconds, 9);
+        Assert.Equal(2, map.Sections[0].Bars);                 // two 2 s bars fit before 5 s
+    }
+
+    [Fact]
     public async Task Section_list_follows_the_project()
     {
         var (vm, _, _) = await OpenAsync(SongWithGrid());

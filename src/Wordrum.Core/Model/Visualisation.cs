@@ -88,9 +88,11 @@ public enum TransitionKind
 /// <summary>The time a transition runs over.</summary>
 public enum TransitionSpan
 {
+    /// <summary>Over the lead-in before the onset: the syllable is fully in as it is sung.</summary>
     LeadIn,
-    Duration,
-    LeadInAndDuration
+
+    /// <summary>Over the syllable's own duration, starting at its onset.</summary>
+    Duration
 }
 
 /// <summary>

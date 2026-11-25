@@ -34,6 +34,8 @@ public sealed class DesktopPlatform(string? startupProjectPath) : IPlatform
 
     public IAudioOutput CreateAudioOutput() => new WasapiAudioOutput();
 
+    public IExportPlatform Export { get; } = new DesktopExport(new FfmpegLocator());
+
     public async Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName)
     {
         IStorageFile? file = await storageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

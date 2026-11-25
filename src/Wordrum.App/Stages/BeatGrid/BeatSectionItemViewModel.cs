@@ -116,6 +116,9 @@ public sealed partial class BeatSectionItemViewModel(BeatGridViewModel owner) : 
     [RelayCommand]
     private void Delete() => Owner.DeleteBeatSection(Index);
 
+    [RelayCommand]
+    private void InsertBefore() => Owner.InsertBeatSectionBefore(Index);
+
     private void Edit(Func<BeatSection, BeatSection> change, string name)
     {
         if (!syncing)

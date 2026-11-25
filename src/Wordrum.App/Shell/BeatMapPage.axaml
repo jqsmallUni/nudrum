@@ -49,7 +49,7 @@
                                   ToolTip.Tip="Delete this beat section" />
                         </Grid>
                       </Expander.Header>
-                      <Grid ColumnDefinitions="84,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                      <Grid ColumnDefinitions="84,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
                         <TextBlock Classes="label" Text="Time sig." />
                         <Grid Grid.Column="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="4">
                           <NumericUpDown Value="{Binding Numerator}" Minimum="1" Maximum="32" Increment="1" FormatString="0"
@@ -76,6 +76,8 @@
                           <Button Grid.Column="1" Content="Downbeat here" Command="{Binding DownbeatAtPlayheadCommand}" HorizontalAlignment="Stretch"
                                   ToolTip.Tip="Move this section's downbeat to the playhead" />
                         </Grid>
+                        <Button Grid.Row="5" Grid.ColumnSpan="2" Content="+ Insert section before" Command="{Binding InsertBeforeCommand}" HorizontalAlignment="Stretch"
+                                ToolTip.Tip="Adds a section ending at this one's downbeat, with the same tempo and time signature. Verses after it keep their times." />
                       </Grid>
                     </Expander>
                   </DataTemplate>
@@ -83,7 +85,7 @@
               </ItemsControl>
 
               <Button Content="+ Add beat section" Command="{Binding AddBeatSectionCommand}" HorizontalAlignment="Stretch"
-                      ToolTip.Tip="Starts where the last section ends, with the same tempo and time signature." />
+                      ToolTip.Tip="At the playhead when it's before the first section or between sections (and a whole bar fits); otherwise where the last section ends. Verses keep their times." />
             </StackPanel>
           </Expander>
 

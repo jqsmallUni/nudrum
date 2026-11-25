@@ -144,14 +144,31 @@ public sealed partial class BeatGridViewModel : ObservableObject, ITimelineHost
         SyncBeatSections();
     }
 
-    /// <summary>Adds a beat section where the last one ends (or a first one covering the song).</summary>
+    /// <summary>
+    /// Adds a beat section at the playhead when it's outside every section (before the first or in a gap) and a whole bar
+    /// fits there, otherwise where the last one ends; with no grid, one section covering the song.
+    /// </summary>
     [RelayCommand]
     private void AddBeatSection()
     {
-        if (TempoMap is { HasGrid: true })
-            Execute(TempoMapCommands.AddSection());
-        else
+        if (TempoMap is not { HasGrid: true } map)
+        {
             Execute(TempoMapCommands.Generate(TempoMap.DefaultBpm, 0, DurationSeconds > 0 ? DurationSeconds : 16));
+            return;
+        }
+
+        double playhead = Workspace.Transport.PositionSeconds;
+        bool outside = map.SectionIndexAtSeconds(playhead) < 0 && playhead < map.Sections[^1].EndSeconds;
+        if (!outside || !Execute(TempoMapCommands.AddSectionAt(playhead)))
+            Execute(TempoMapCommands.AddSection());
+    }
+
+    internal void InsertBeatSectionBefore(int index)
+    {
+        if (!Execute(TempoMapCommands.InsertSectionBefore(index)))
+            Workspace.Report(index == 0
+                ? "There isn't room for a whole bar before the first section's downbeat."
+                : "There isn't room for a whole bar between these two sections.");
     }
 
     internal void DeleteBeatSection(int index) => Execute(TempoMapCommands.RemoveSection(index));

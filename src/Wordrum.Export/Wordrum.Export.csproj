@@ -7,7 +7,16 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="Wordrum.Export.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="SkiaSharp" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\Wordrum.Audio\Wordrum.Audio.csproj" />
+        <ProjectReference Include="..\Wordrum.Rendering\Wordrum.Rendering.csproj" />
     </ItemGroup>
 
 </Project>

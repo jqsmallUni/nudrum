@@ -90,6 +90,9 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
         set => SetDisplay(d => d with { TransitionSpan = value }, "Set transition span");
     }
 
+    /// <summary>The lead-in length only matters when the transition runs over the lead-in.</summary>
+    public bool ShowsLeadIn => Display.TransitionSpan == TransitionSpan.LeadIn;
+
     public decimal LeadInBeats
     {
         get => (decimal)Display.DefaultLeadInBeats;
@@ -177,6 +180,16 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
     {
         get => Canvas.Height;
         set => SetCanvas(c => c with { Height = (int)value }, "Set canvas height");
+    }
+
+    /// <summary>"16:9" for the top bar.</summary>
+    public string AspectLabel
+    {
+        get
+        {
+            int divisor = Gcd(Canvas.Width, Canvas.Height);
+            return $"{Canvas.Width / divisor}:{Canvas.Height / divisor}";
+        }
     }
 
     /// <summary>"16:9 · 1920×1080" for the preview caption.</summary>

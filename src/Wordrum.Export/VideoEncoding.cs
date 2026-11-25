@@ -12,13 +12,16 @@ public enum VideoFormat
 }
 
 /// <param name="Audio">Muxed into the video when set; leave null for silent layer exports.</param>
+/// <param name="AudioStartSeconds">Where in <paramref name="Audio"/> the video's first frame is.</param>
+/// <param name="DurationSeconds">How long the video is; the audio is cut to match.</param>
 public sealed record VideoEncodeSettings(
     int Width,
     int Height,
     int FramesPerSecond,
     VideoFormat Format,
     DecodedAudio? Audio = null,
-    double AudioStartSeconds = 0);
+    double AudioStartSeconds = 0,
+    double DurationSeconds = 0);
 
 /// <summary>Encodes BGRA frames. FFmpeg on desktop, WebCodecs (H.264 only) in the browser.</summary>
 public interface IVideoEncoder : IAsyncDisposable

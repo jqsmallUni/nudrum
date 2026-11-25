@@ -19,6 +19,10 @@ internal sealed class FakePlatform(IProjectStorage? startupProject = null) : IPl
 
     public IAudioOutput CreateAudioOutput() => Output;
 
+    public FakeExport FakeExport { get; } = new();
+
+    public IExportPlatform Export => FakeExport;
+
     /// <summary>What "create project" picks; null cancels.</summary>
     public IProjectStorage? NewProjectTarget { get; set; }
 
@@ -117,4 +121,48 @@ internal sealed class InMemoryProjectStorage(Project project) : IProjectStorage
 
     public Task<Stream> OpenFileAsync(string relativePath, CancellationToken cancellationToken = default) =>
         Task.FromResult<Stream>(new MemoryStream(files[relativePath]));
+}
+
+/// <summary>Export that "saves" to a fixed name and counts the frames it is given.</summary>
+internal sealed class FakeExport : IExportPlatform
+{
+    public bool IsAvailable => true;
+    public string Status => "Fake encoder";
+    public IReadOnlySet<Wordrum.Export.VideoFormat> Formats { get; } = new HashSet<Wordrum.Export.VideoFormat> { Wordrum.Export.VideoFormat.H264Mp4 };
+    public string? Destination { get; set; } = "out.mp4";
+    public CountingEncoder? LastEncoder { get; private set; }
+
+    public Wordrum.Export.IVideoEncoder CreateEncoder() => LastEncoder = new CountingEncoder();
+
+    public Task<string?> PickDestinationAsync(IStorageProvider storageProvider, string suggestedName, Wordrum.Export.VideoFormat format) => Task.FromResult(Destination);
+
+    public Task<bool> LocateEncoderAsync(IStorageProvider storageProvider) => Task.FromResult(false);
+}
+
+internal sealed class CountingEncoder : Wordrum.Export.IVideoEncoder
+{
+    public IReadOnlySet<Wordrum.Export.VideoFormat> SupportedFormats { get; } = new HashSet<Wordrum.Export.VideoFormat> { Wordrum.Export.VideoFormat.H264Mp4 };
+    public Wordrum.Export.VideoEncodeSettings? Settings { get; private set; }
+    public int Frames { get; private set; }
+    public bool Finished { get; private set; }
+
+    public Task BeginAsync(Wordrum.Export.VideoEncodeSettings settings, string destination, CancellationToken cancellationToken = default)
+    {
+        Settings = settings;
+        return Task.CompletedTask;
+    }
+
+    public ValueTask WriteFrameAsync(ReadOnlyMemory<byte> bgraPixels, CancellationToken cancellationToken = default)
+    {
+        Frames++;
+        return ValueTask.CompletedTask;
+    }
+
+    public Task FinishAsync(CancellationToken cancellationToken = default)
+    {
+        Finished = true;
+        return Task.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

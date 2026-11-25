@@ -12,10 +12,11 @@ public static class ProjectCommands
         ChangeScope.Meta,
         project => project.Meta.Name == name ? project : project with { Meta = project.Meta with { Name = name } });
 
+    /// <summary>Replaces the beat grid, moving every tick so it keeps pointing at the same music (see <see cref="TempoRemap"/>).</summary>
     public static IEditCommand SetTempoMap(TempoMap tempoMap) => new EditCommand(
         "Edit beat grid",
-        ChangeScope.TempoMap,
-        project => project with { Song = project.Song with { TempoMap = tempoMap } });
+        TempoRemap.Scope,
+        project => TempoRemap.Apply(project, tempoMap));
 
     public static IEditCommand AddSection(string name, Tick start, Tick end, DisplayBreak displayBreak = DisplayBreak.Continue) => new EditCommand(
         "Add section",

@@ -23,6 +23,8 @@ internal sealed class BrowserPlatform(Uri? page) : IPlatform
 
     public IAudioOutput CreateAudioOutput() => new WebAudioOutput();
 
+    public IExportPlatform Export { get; } = new BrowserExport();
+
     public Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName) =>
         throw new IOException("Saving projects isn't available in the browser yet.");
 

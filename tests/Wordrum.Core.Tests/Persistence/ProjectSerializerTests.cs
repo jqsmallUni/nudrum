@@ -170,4 +170,20 @@ public class ProjectSerializerTests
             }
         };
     }
+
+    [Fact]
+    public void Schema_3_lead_in_and_duration_span_becomes_lead_in()
+    {
+        string json = ProjectSerializer.Serialize(Project.CreateNew("A") with
+        {
+            Visualisation = new Visualisation { Look = new VisualLook { LyricDisplay = new LyricDisplay { TransitionSpan = TransitionSpan.Duration } } }
+        });
+        json = json.Replace($"\"schemaVersion\": {ProjectSerializer.CurrentSchemaVersion}", "\"schemaVersion\": 3")
+                   .Replace("\"transitionSpan\": \"Duration\"", "\"transitionSpan\": \"LeadInAndDuration\"");
+        Assert.Contains("LeadInAndDuration", json);
+
+        Project project = ProjectSerializer.Deserialize(json);
+
+        Assert.Equal(TransitionSpan.LeadIn, project.Visualisation.Look.LyricDisplay.TransitionSpan);
+    }
 }

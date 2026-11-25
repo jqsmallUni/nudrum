@@ -45,8 +45,8 @@
               <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Settings.TransitionKinds}" SelectedItem="{Binding Settings.Transition}" />
               <TextBlock Grid.Row="1" Classes="label" Text="Runs over" VerticalAlignment="Center" />
               <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Settings.TransitionSpans}" SelectedItem="{Binding Settings.TransitionSpan}" />
-              <TextBlock Grid.Row="2" Classes="label" Text="Lead-in (beats)" VerticalAlignment="Center" />
-              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.LeadInBeats}" Minimum="0" Maximum="8" Increment="0.25" FormatString="0.##" />
+              <TextBlock Grid.Row="2" Classes="label" Text="Lead-in (beats)" VerticalAlignment="Center" IsVisible="{Binding Settings.ShowsLeadIn}" />
+              <NumericUpDown Grid.Row="2" Grid.Column="1" IsVisible="{Binding Settings.ShowsLeadIn}" Value="{Binding Settings.LeadInBeats}" Minimum="0" Maximum="8" Increment="0.25" FormatString="0.##" />
             </Grid>
           </Expander>
 
@@ -115,6 +115,42 @@
               <TextBlock Grid.Row="3" Classes="label" Text="Background" VerticalAlignment="Center" />
               <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Settings.BackgroundColour, UpdateSourceTrigger=LostFocus}" />
             </Grid>
+          </Expander>
+
+          <!-- ============ Export ============ -->
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsExport}">
+            <Expander.Header><TextBlock Classes="strong" Text="Video" /></Expander.Header>
+            <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Export.CanEdit}">
+              <TextBlock Classes="label" Text="Range" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Ranges}" SelectedItem="{Binding Export.SelectedRange}" />
+              <TextBlock Grid.Row="1" Classes="label" Text="Start (s)" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Export.StartSeconds}" Minimum="0" Increment="0.5" FormatString="0.###" />
+              <TextBlock Grid.Row="2" Classes="label" Text="End (s)" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Export.EndSeconds}" Minimum="0" Increment="0.5" FormatString="0.###" />
+              <TextBlock Grid.Row="3" Grid.Column="1" Classes="caption" Text="{Binding Export.RangeSummary}" />
+              <TextBlock Grid.Row="4" Classes="label" Text="Size" VerticalAlignment="Center" />
+              <ComboBox Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Sizes}" SelectedItem="{Binding Export.SelectedSize}" />
+              <TextBlock Grid.Row="5" Classes="label" Text="Frame rate" VerticalAlignment="Center" />
+              <ComboBox Grid.Row="5" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.FrameRates}" SelectedItem="{Binding Export.FramesPerSecond}" />
+              <TextBlock Grid.Row="6" Classes="label" Text="Format" VerticalAlignment="Center" />
+              <ComboBox Grid.Row="6" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Formats}" SelectedItem="{Binding Export.SelectedFormat}" />
+              <TextBlock Grid.Row="7" Classes="label" Text="Audio" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="7" Grid.Column="1" IsChecked="{Binding Export.IncludeAudio}" IsEnabled="{Binding Export.HasAudio}" Content="Include the song" />
+              <TextBlock Grid.Row="8" Classes="label" Text="Ruler lines" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="8" Grid.Column="1" IsChecked="{Binding Export.ShowRuler}" Content="Draw beat lines" />
+            </Grid>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsExport}">
+            <Expander.Header><TextBlock Classes="strong" Text="Export" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <Button Classes="primary" Content="Export video…" HorizontalAlignment="Stretch" Command="{Binding Export.ExportCommand}" />
+              <ProgressBar Minimum="0" Maximum="1" Value="{Binding Export.Progress}" IsVisible="{Binding Export.IsExporting}" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Export.ProgressText}" />
+              <Button Content="Cancel" HorizontalAlignment="Stretch" Command="{Binding Export.CancelCommand}" IsVisible="{Binding Export.IsExporting}" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Export.EncoderStatus}" Margin="0,6,0,0" />
+              <Button Content="Locate FFmpeg…" HorizontalAlignment="Stretch" Command="{Binding Export.LocateFfmpegCommand}" IsVisible="{Binding !Export.IsAvailable}" />
+            </StackPanel>
           </Expander>
 
           <!-- ============ Coming next, per mode ============ -->

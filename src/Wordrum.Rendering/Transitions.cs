@@ -72,7 +72,6 @@ public static class Transitions
     public static (double Start, double End) Span(SyllableTiming timing, TransitionSpan span) => span switch
     {
         TransitionSpan.Duration => (timing.Onset, timing.End),
-        TransitionSpan.LeadInAndDuration => (timing.LeadInStart, timing.End),
         _ => (timing.LeadInStart, timing.Onset)
     };
 

@@ -129,9 +129,9 @@ TempoMap
 - `SecondsAt(Tick)` / `TickAt(seconds)` convert within a section. Before the first section and after the last, time extrapolates at that section's tempo; in a gap, every time maps to the next section's downbeat.
 - `BarAt(Tick)` / `FirstBeatOfBar(bar)` walk the sections, so a **verse** (stored in ticks, edited in bars) can span several sections.
 
-**Editing (Beat map stage).** Each section has a card in the inspector: time signature, BPM, downbeat time, bars, Apply taps and "Downbeat here". On the timeline, dragging a section's downbeat (ringed) slides the section; dragging any other beat re-times its section with the downbeat fixed. Right-click a bar's first beat to split the section there, or a section's downbeat to merge it into the previous one. Importing audio into a project with no grid creates one 4/4, 120 BPM section covering the song.
+**Editing (Beat map stage).** Each section has a card in the inspector: time signature, BPM, downbeat time, bars, Apply taps, "Downbeat here" and "Insert section before" (ending at its downbeat). "Add beat section" adds at the playhead when it is before the first section or in a gap, otherwise after the last. On the timeline, dragging a section's downbeat (ringed) slides the section; dragging any other beat re-times its section with the downbeat fixed. Right-click a bar's first beat to split the section there, or a section's downbeat to merge it into the previous one. Importing audio into a project with no grid creates one 4/4, 120 BPM section covering the song.
 
-Changing a section's bars renumbers the bars after it, so verses later in the song keep their bar numbers but move in audio time.
+**Edits keep the music where it is (`TempoRemap`).** Beats are numbered straight through, so adding, resizing or deleting a section renumbers every bar after it. Every grid edit therefore moves the ticks of verses, syllables, drum hits and keyframes: anything in a section the edit didn't touch keeps its audio time (it is renumbered), anything in the edited section keeps its beat within that section (it follows the corrected grid), and anything else (outside the sections, or in sections merged, split or deleted) keeps its audio time.
 
 `Denominator` only changes labels and ruler subdivisions; a 6/8 bar is 3 quarter-note beats (2880 ticks).
 
@@ -758,7 +758,7 @@ Each phase ends with something that runs.
 **Phase 1 notes (done 2026-11-16).**
 - Windows decodes with **Media Foundation** (through NAudio) instead of FFmpeg. It handles mp3, m4a, wav and flac with no extra binary. FFmpeg arrives in Phase 3 for export; `IAudioDecoder` keeps the swap local to the Windows head.
 - The peak pyramid is rebuilt when a project opens (a few milliseconds per song). Saving it in the analysis cache waits for Phase 7, when there are expensive artifacts worth caching.
-- Regenerating the beat grid renumbers the beats, so anything placed in ticks (sections now, lyrics later) keeps its bar number but moves in audio time. Moving individual markers doesn't have this effect.
+- Regenerating the beat grid renumbers the beats. (Since Phase 3, every grid edit moves ticks so verses keep their audio times; see §3.)
 - `Wordrum.App.Tests` drives the workspace and view models through a fake platform, with no window or audio device. The order puts the **primary output (the display) early**, so the risky parts — the visual design and the layout maths — are proven before the analysis work.
 
 **Phase 2 notes (done 2026-11-25).**
@@ -768,12 +768,19 @@ Each phase ends with something that runs.
 - **Display settings are song-wide values** for now (`Visualisation.Look.LyricDisplay`, the first `LyricStyle`, constant ruler tracks), edited in the Lyrics, Ruler and Background inspectors. Keyframes arrive in Phase 5. Transitions: Cut, Fade, Wipe, Pop.
 - **Browser head**: `MainWindow` became `MainView` so the browser can show it as a single view. Web Audio decodes and plays (no metronome yet); compile runs inline on the UI thread. *Open verse* takes the JSON with its audio and lyrics picked together, or a link: `?verse=…&audio=…&lyrics=…`. Project packages aren't available in the browser yet. Smoke-tested in headless Chrome: a verse plays in sync.
 
+**Phase 3 notes (done 2026-11-25).**
+- **FFmpeg is found, not bundled.** Search order: a path chosen with *Locate FFmpeg…* (remembered in `%APPDATA%\Wordrum\settings.json`), next to `Wordrum.exe`, PATH, winget's package folder, `C:\ffmpeg\bin`. Install with `winget install Gyan.FFmpeg`.
+- `FrameExporter` (Export) renders frame n at `start + n / fps` offscreen with the preview's evaluate/paint code and pipes BGRA to `FfmpegVideoEncoder` (Desktop): H.264 `.mp4` (CRF 18, AAC) or ProRes 4444 `.mov` (PCM). The range's audio goes through a temporary WAV. The video lasts a whole number of frames. Cancelling or failing deletes the partial file.
+- The Export page offers each verse or the whole song as the range (start/end editable), 720p–4K at the canvas's aspect, 30/60 fps, audio and ruler lines on or off. Exporting the same range twice gives bit-identical frames (tested). A 37 s verse at 1080p30 exports at about 4× real time.
+- Not yet: text-only and drums-only layers (Phase 6) and export in the browser (WebCodecs).
+- **Beat grid edits keep verses in place** (`TempoRemap`, §3): adding, resizing or deleting a beat section moves every tick so verses in other sections keep their audio times. Sections can now be inserted before existing ones. The "lead-in and duration" transition span was removed (schema 4 migrates it to lead-in).
+
 | Phase | Deliverable | Contents |
 |---|---|---|
 | **0. Foundation** ✅ | Same app, new skeleton | Rename to Wordrum; split into projects, including the `Desktop` head and the platform interfaces (§2.1); Core model + ticks + `TempoMap`; `ProjectSession` + commands/undo; `.wordrum` save/load; legacy JSON importer; test projects |
 | **1. Audio + beat grid (manual)** ✅ | Load mp3, see waveform, play, place beats | FFmpeg decode, peak pyramid, `Transport`, `TimelineView` with waveform/beat/section lanes, tap-tempo + drag markers |
 | **2. Display engine v1** ✅ | A verse plays back in sync | `RulerGeometry`, ported `TextFitter`, simple row choice, scroll, 2–3 transitions, rhyme highlights; driven by legacy-imported syllables + manual beat grid. **`Browser` head smoke test**: the same verse plays in a browser tab |
-| **3. Export v1** | mp4 out | Offscreen frame loop → FFmpeg, combined layer with audio. Done early to prove that the renderer gives identical results every time |
+| **3. Export v1** ✅ | mp4 out | Offscreen frame loop → FFmpeg, combined layer with audio. Done early to prove that the renderer gives identical results every time |
 | **4. Lyrics + manual alignment** | New songs without legacy JSON | Lyrics stage (syllabification, phrases, editable syllable sounds), stem import, `SyllableLane` with onset/length/lead-in editing |
 | **5. Verse editor** | The main design screen | Mode switching, inspectors, overlays, `ParamTrack` keyframes + `KeyframeLane`, per-syllable tracks and phase styles, styles, fonts, manual rhyme group editing, row mode/choice, Stretch and Typewriter transitions, create variant |
 | **6. Drums** | Drum lanes + visual effects | Kit/voices, DAW grid, quantise + swing, effect presets with seeded randomness, drum layer export (ProRes/PNG alpha) |
