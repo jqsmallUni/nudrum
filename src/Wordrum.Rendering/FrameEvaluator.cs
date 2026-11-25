@@ -24,7 +24,7 @@ public static class FrameEvaluator
 
         // Every row is drawn at the active row's placement, so beats line up across rows; it slides while scrolling.
         float placementX = scene.Width * Lerp((float)scene.Rows[lower].Frame.Placement, (float)scene.Rows[upper].Frame.Placement, between);
-        float rulerY = (float)(scene.Ruler.VerticalPosition.ValueAt(scene.TempoMap.TickAt(seconds), 0.67) * scene.Height);
+        float rulerY = (float)(scene.Ruler.VerticalPosition.ValueAt(scene.TempoMap.TickAt(seconds), RulerSettings.DefaultVerticalPosition) * scene.Height);
         float spacing = scene.RowSpacing;
         LyricDisplay display = scene.Display;
         int history = Math.Max(1, display.HistoryRows);

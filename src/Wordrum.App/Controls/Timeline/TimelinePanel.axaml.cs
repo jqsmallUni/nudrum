@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Wordrum.App.Stages.BeatGrid;
 using Wordrum.App.Workspace;
+using Wordrum.Core.Model;
 
 namespace Wordrum.App.Controls.Timeline;
 
@@ -20,12 +21,38 @@ public partial class TimelinePanel : UserControl
     public static readonly StyledProperty<object?> HeaderToolsProperty =
         AvaloniaProperty.Register<TimelinePanel, object?>(nameof(HeaderTools));
 
+    /// <summary>Whether the Syllables lane is shown. Off for now; the lane is kept for when it's wanted again.</summary>
+    public static readonly StyledProperty<bool> ShowSyllableLaneProperty =
+        AvaloniaProperty.Register<TimelinePanel, bool>(nameof(ShowSyllableLane));
+
     private Transport? transport;
 
     public TimelinePanel()
     {
         InitializeComponent();
-        Timeline.Lanes.AddRange([new RulerLane(), new SectionLane(), new BeatMarkerLane(), new WaveformLane()]);
+        BuildLanes();
+    }
+
+    public bool ShowSyllableLane
+    {
+        get => GetValue(ShowSyllableLaneProperty);
+        set => SetValue(ShowSyllableLaneProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ShowSyllableLaneProperty)
+            BuildLanes();
+    }
+
+    private void BuildLanes()
+    {
+        Timeline.Lanes.Clear();
+        Timeline.Lanes.AddRange([new RulerLane(), new SectionLane(), new BeatMarkerLane()]);
+        if (ShowSyllableLane)
+            Timeline.Lanes.Add(new SyllableLane());
+        Timeline.Lanes.AddRange([new WaveformLane(), WaveformLane.ForStem(StemKind.Vocals), WaveformLane.ForStem(StemKind.Drums)]);
     }
 
     public string Title

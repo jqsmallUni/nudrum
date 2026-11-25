@@ -28,6 +28,28 @@
             <TextBlock Classes="caption" Text="The file is copied into the project's audio folder. mp3, m4a, wav and flac work." TextWrapping="Wrap" />
           </StackPanel>
         </Expander>
+
+        <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding Workspace.HasProject}">
+          <Expander.Header><TextBlock Classes="strong" Text="Stems" /></Expander.Header>
+          <StackPanel Spacing="8">
+            <TextBlock Classes="caption" TextWrapping="Wrap"
+                       Text="Optional vocal and drum stems from any separator (UVR, Demucs…). They're copied in and lined up with the mix automatically; nudge the offset if needed. A clean vocal makes syllable timing much easier to see." />
+            <TextBlock Classes="label" Text="{Binding VocalsSummary}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Content="Import vocals…" Command="{Binding Workspace.ImportStemCommand}" CommandParameter="Vocals" />
+              <Button Content="Remove" Command="{Binding Workspace.RemoveStemCommand}" CommandParameter="Vocals" IsVisible="{Binding HasVocals}" />
+              <NumericUpDown Value="{Binding VocalsOffsetMs}" Increment="1" FormatString="0.#" Width="130" IsVisible="{Binding HasVocals}"
+                             ToolTip.Tip="Offset in ms: positive means the stem plays later than the mix" />
+            </StackPanel>
+            <TextBlock Classes="label" Text="{Binding DrumsSummary}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Content="Import drums…" Command="{Binding Workspace.ImportStemCommand}" CommandParameter="Drums" />
+              <Button Content="Remove" Command="{Binding Workspace.RemoveStemCommand}" CommandParameter="Drums" IsVisible="{Binding HasDrums}" />
+              <NumericUpDown Value="{Binding DrumsOffsetMs}" Increment="1" FormatString="0.#" Width="130" IsVisible="{Binding HasDrums}"
+                             ToolTip.Tip="Offset in ms: positive means the stem plays later than the mix" />
+            </StackPanel>
+          </StackPanel>
+        </Expander>
       </StackPanel>
     </ScrollViewer>
   </Border>

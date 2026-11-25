@@ -6,6 +6,7 @@
         xmlns:views="clr-namespace:Wordrum.App.Views"
         xmlns:stages="clr-namespace:Wordrum.App.Stages"
         xmlns:beatgrid="clr-namespace:Wordrum.App.Stages.BeatGrid"
+        xmlns:syllables="clr-namespace:Wordrum.App.Stages.Syllables"
         x:Class="Wordrum.App.MainView"
         x:DataType="app:MainViewModel"
         x:CompileBindings="True"
@@ -40,6 +41,7 @@
   <UserControl.DataTemplates>
     <DataTemplate DataType="beatgrid:BeatGridViewModel"><shell:BeatMapPage /></DataTemplate>
     <DataTemplate DataType="shell:TranscribePage"><shell:TranscribePageView /></DataTemplate>
+    <DataTemplate DataType="syllables:SyllablesViewModel"><syllables:SyllablesPageView /></DataTemplate>
     <DataTemplate DataType="shell:VisualisePage"><shell:VisualisePageView /></DataTemplate>
     <DataTemplate DataType="stages:ProjectStageViewModel"><stages:ProjectView /></DataTemplate>
     <DataTemplate DataType="shell:DebugPage"><views:DebugOutputView /></DataTemplate>

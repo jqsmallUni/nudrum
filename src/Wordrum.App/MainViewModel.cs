@@ -6,6 +6,7 @@ using Wordrum.App.Shell;
 using Wordrum.App.Stages;
 using Wordrum.App.Stages.BeatGrid;
 using Wordrum.App.Stages.Export;
+using Wordrum.App.Stages.Syllables;
 using Wordrum.App.Stages.Visualise;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Time;
@@ -28,11 +29,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Display = new DisplayEngine(Workspace, platform.BackgroundRunner);
         DisplaySettings = new DisplaySettingsViewModel(Workspace);
         Export = new ExportViewModel(Workspace, Display, platform);
+        Syllables = new SyllablesViewModel(Workspace, platform.SharedWordList, BeatGrid);
+        // On the Syllables page, pressing play starts from the first selected note.
+        Workspace.Transport.PlayFrom = () => CurrentPage == AppPage.Syllables ? Syllables.SelectionStartSeconds : null;
         pages = new()
         {
             [AppPage.BeatMap] = BeatGrid,
-            [AppPage.Syllables] = new TranscribePage("Syllables",
-                "Syllable transcription arrives in Phase 4: type or paste the lyrics, split them into syllables, then place each syllable's onset and length on this timeline.", BeatGrid),
+            [AppPage.Syllables] = Syllables,
             [AppPage.Drums] = new TranscribePage("Drums",
                 "Drum transcription arrives in Phase 6: kick, snare and hi-hat lanes on this timeline, with quantise and swing.", BeatGrid),
             [AppPage.Lyrics] = new VisualisePage("Lyrics", VisualiseMode.Lyrics,
@@ -70,6 +73,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public DisplaySettingsViewModel DisplaySettings { get; }
 
     public ExportViewModel Export { get; }
+
+    public SyllablesViewModel Syllables { get; }
 
     [RelayCommand]
     private void ShowPage(AppPage page) => CurrentPage = page;

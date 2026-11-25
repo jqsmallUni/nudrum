@@ -81,6 +81,10 @@ public class FrameEvaluatorTests : IDisposable
         {
             Visualisation = project.Visualisation with
             {
+                Look = project.Visualisation.Look with
+                {
+                    LyricDisplay = new LyricDisplay { Transition = TransitionKind.Fade, DefaultLeadInBeats = 0.5, RowSpacing = 0.11 }
+                },
                 Layout = project.Visualisation.Layout with
                 {
                     Ruler = new RulerSettings

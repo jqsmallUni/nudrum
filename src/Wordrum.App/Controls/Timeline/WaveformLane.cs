@@ -7,6 +7,7 @@ using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Wordrum.Audio;
 using Wordrum.Core.Editing;
+using Wordrum.Core.Model;
 
 namespace Wordrum.App.Controls.Timeline;
 
@@ -56,9 +57,39 @@ public sealed class WaveformLane : TimelineLane
         }
     }
 
-    public override string Title => "Waveform";
+    private readonly string title;
+    private readonly Func<ITimelineHost, (DecodedAudio? Audio, PeakPyramid? Peaks, double Offset)> source;
+    private readonly bool fill;
+    private readonly double height;
+    private readonly string? emptyText;
 
-    public override bool Fill => true;
+    /// <summary>The mix, filling the lane's space.</summary>
+    public WaveformLane() : this("Waveform", host => (host.Audio, host.Peaks, 0), fill: true, height: 40, "No audio yet — import a file in the Project stage.")
+    {
+    }
+
+    /// <param name="source">What to draw: audio, its peaks, and its offset against the mix (a stem's sound at t + offset is the mix's at t).</param>
+    public WaveformLane(string title, Func<ITimelineHost, (DecodedAudio? Audio, PeakPyramid? Peaks, double Offset)> source, bool fill, double height, string? emptyText)
+    {
+        this.title = title;
+        this.source = source;
+        this.fill = fill;
+        this.height = height;
+        this.emptyText = emptyText;
+    }
+
+    /// <summary>A stem's waveform, lined up with the mix.</summary>
+    public static WaveformLane ForStem(StemKind kind) => new(
+        kind == StemKind.Vocals ? "Vocals" : "Drums",
+        host => host.Stem(kind) is { } stem ? (stem.Audio, stem.Peaks, stem.OffsetSeconds) : (null, null, 0),
+        fill: false, height: 44,
+        $"No {(kind == StemKind.Vocals ? "vocal" : "drum")} stem — import one in Project settings.");
+
+    public override string Title => title;
+
+    public override bool Fill => fill;
+
+    public override double Height => height;
 
     public override ChangeScope DependsOn => ChangeScope.Audio;
 
@@ -67,12 +98,13 @@ public sealed class WaveformLane : TimelineLane
         double mid = lane.Size.Height / 2;
         context.DrawLine(TimelinePalette.Centre, new Point(0, mid), new Point(lane.Size.Width, mid));
 
-        if (lane.Host.Audio is not { } audio || lane.Host.Peaks is not { } peaks || lane.Size.Width < 1 || lane.Size.Height < 1)
+        (DecodedAudio? sourceAudio, PeakPyramid? sourcePeaks, double offset) = source(lane.Host);
+        if (sourceAudio is not { } audio || sourcePeaks is not { } peaks || lane.Size.Width < 1 || lane.Size.Height < 1)
         {
             tiles?.Dispose();
             tiles = null;
-            if (lane.Host.Audio is null)
-                context.DrawText(TimelinePalette.Label("No audio yet — import a file in the Project stage.", 12, TimelinePalette.MutedText), new Point(12, mid - 8));
+            if (sourceAudio is null && emptyText is not null)
+                context.DrawText(TimelinePalette.Label(emptyText, fill ? 12 : 11, TimelinePalette.MutedText), new Point(12, mid - 8));
             return;
         }
 
@@ -93,7 +125,7 @@ public sealed class WaveformLane : TimelineLane
             {
                 if (tile is not null)
                     context.DrawImage(tile, WholeBitmap(tile),
-                        new Rect(lane.Viewport.ToX(k * tiles.TileSeconds), 0, tileWidth * pps / tiles.PixelsPerSecond, tiles.Height));
+                        new Rect(lane.Viewport.ToX(k * tiles.TileSeconds - offset), 0, tileWidth * pps / tiles.PixelsPerSecond, tiles.Height));
             }
             return;
         }
@@ -105,8 +137,9 @@ public sealed class WaveformLane : TimelineLane
             tiles = new TileSet(audio, pps, tileWidth, lane.Size.Height, scaling);
         }
 
-        long first = (long)Math.Floor(lane.VisibleStartSeconds / tiles.TileSeconds);
-        long last = (long)Math.Floor(lane.VisibleEndSeconds / tiles.TileSeconds);
+        // Tiles are in the source's own time; a stem's is the mix's plus its offset.
+        long first = (long)Math.Floor((lane.VisibleStartSeconds + offset) / tiles.TileSeconds);
+        long last = (long)Math.Floor((lane.VisibleEndSeconds + offset) / tiles.TileSeconds);
 
         foreach (long k in tiles.Tiles.Keys.Where(k => k < first - 1 || k > last + 1).ToList())
         {
@@ -115,7 +148,7 @@ public sealed class WaveformLane : TimelineLane
         }
 
         // Position every tile from one rounded origin, so neighbours always meet exactly with no seam.
-        double origin = Math.Round(lane.Viewport.ToX(first * tiles.TileSeconds) * scaling) / scaling;
+        double origin = Math.Round(lane.Viewport.ToX(first * tiles.TileSeconds - offset) * scaling) / scaling;
         for (long k = first; k <= last; k++)
         {
             if (!tiles.Tiles.TryGetValue(k, out RenderTargetBitmap? tile))

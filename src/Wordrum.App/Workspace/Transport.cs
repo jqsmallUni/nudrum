@@ -51,15 +51,27 @@ public sealed partial class Transport : ObservableObject, IDisposable
         Refresh();
     }
 
+    /// <summary>
+    /// Where playback should start instead of resuming, or null to resume. The Syllables page uses it to play from the
+    /// selected note.
+    /// </summary>
+    public Func<double?>? PlayFrom { get; set; }
+
     [RelayCommand]
     public void TogglePlay()
     {
         if (!HasAudio)
             return;
         if (output.IsPlaying)
+        {
             output.Pause();
+        }
         else
+        {
+            if (PlayFrom?.Invoke() is { } start)
+                output.Seek(Math.Clamp(start, 0, DurationSeconds));
             output.Play();
+        }
         Refresh();
     }
 

@@ -36,6 +36,8 @@ public sealed class DesktopPlatform(string? startupProjectPath) : IPlatform
 
     public IExportPlatform Export { get; } = new DesktopExport(new FfmpegLocator());
 
+    public ISharedWordList SharedWordList { get; } = new FileSharedWordList();
+
     public async Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName)
     {
         IStorageFile? file = await storageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

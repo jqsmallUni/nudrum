@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Wordrum.App.Workspace;
 using Wordrum.Audio;
 using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
@@ -17,6 +18,9 @@ public interface ITimelineHost
     DecodedAudio? Audio { get; }
 
     PeakPyramid? Peaks { get; }
+
+    /// <summary>A loaded stem with its peaks and offset against the mix, or null.</summary>
+    LoadedStem? Stem(StemKind kind);
 
     double DurationSeconds { get; }
 

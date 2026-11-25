@@ -35,17 +35,22 @@ public sealed record CanvasSettings
 /// </summary>
 public sealed record RulerSettings
 {
+    public const double DefaultScreenWidth = 5;
+    public const double DefaultLoopWidth = 4;
+    public const double DefaultPlacement = 0.125;
+    public const double DefaultVerticalPosition = 0.67;
+
     /// <summary>Beats across the screen width (S).</summary>
-    public ParamTrack<double> ScreenWidth { get; init; } = ParamTrack<double>.Constant(8);
+    public ParamTrack<double> ScreenWidth { get; init; } = ParamTrack<double>.Constant(DefaultScreenWidth);
 
     /// <summary>How many beats earlier each row above is (L).</summary>
-    public ParamTrack<double> LoopWidth { get; init; } = ParamTrack<double>.Constant(4);
+    public ParamTrack<double> LoopWidth { get; init; } = ParamTrack<double>.Constant(DefaultLoopWidth);
 
     /// <summary>Screen x of a row's origin downbeat, as a fraction of the width.</summary>
-    public ParamTrack<double> Placement { get; init; } = ParamTrack<double>.Constant(0.25);
+    public ParamTrack<double> Placement { get; init; } = ParamTrack<double>.Constant(DefaultPlacement);
 
     /// <summary>Where the ruler sits, as a fraction of the height.</summary>
-    public ParamTrack<double> VerticalPosition { get; init; } = ParamTrack<double>.Constant(0.67);
+    public ParamTrack<double> VerticalPosition { get; init; } = ParamTrack<double>.Constant(DefaultVerticalPosition);
 }
 
 public enum RowMode
@@ -101,11 +106,11 @@ public enum TransitionSpan
 /// </summary>
 public sealed record LyricDisplay
 {
-    public TransitionKind Transition { get; init; } = TransitionKind.Fade;
+    public TransitionKind Transition { get; init; } = TransitionKind.Pop;
     public TransitionSpan TransitionSpan { get; init; } = TransitionSpan.LeadIn;
 
     /// <summary>Distance between rows, as a fraction of the canvas height.</summary>
-    public double RowSpacing { get; init; } = 0.11;
+    public double RowSpacing { get; init; } = 0.09;
 
     /// <summary>Rows kept on screen above the active row before they fade out.</summary>
     public int HistoryRows { get; init; } = 4;
@@ -117,7 +122,7 @@ public sealed record LyricDisplay
     public double ScrollEaseBeats { get; init; } = 1;
 
     /// <summary>Used for syllables whose own lead-in isn't set, in beats.</summary>
-    public double DefaultLeadInBeats { get; init; } = 0.5;
+    public double DefaultLeadInBeats { get; init; } = 0.2;
 }
 
 public sealed record Typography
@@ -141,7 +146,7 @@ public sealed record LyricStyle
     public StyleId Id { get; init; }
     public string Name { get; init; } = "";
     public FontId? Font { get; init; }
-    public double Size { get; init; } = 0.06;
+    public double Size { get; init; } = 0.08;
     public string Fill { get; init; } = "#FFFFFF";
 
     /// <summary>

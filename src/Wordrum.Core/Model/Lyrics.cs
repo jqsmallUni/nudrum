@@ -66,6 +66,9 @@ public sealed record Syllable
     public Tick Onset { get; init; }
     public Tick Duration { get; init; }
 
+    /// <summary>Off-grid timing from the rhythm note it fills: sung at <c>Onset + Slide</c>. See <see cref="RhythmNote"/>.</summary>
+    public Tick Slide { get; init; }
+
     /// <summary>The entrance transition period before the onset. Null means "work it out from the tempo".</summary>
     public Tick? LeadIn { get; init; }
 
@@ -77,6 +80,14 @@ public sealed record Syllable
 
     [JsonIgnore]
     public Tick End => Onset + Duration;
+
+    /// <summary>When it's actually sung: the grid position plus the slide.</summary>
+    [JsonIgnore]
+    public Tick SungOnset => Onset + Slide;
+
+    /// <summary>A syllable the rhythm has no sung note for yet; it isn't shown.</summary>
+    [JsonIgnore]
+    public bool IsPlaced => Duration > Tick.Zero;
 }
 
 /// <summary>

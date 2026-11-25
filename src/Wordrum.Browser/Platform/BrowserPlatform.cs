@@ -25,6 +25,8 @@ internal sealed class BrowserPlatform(Uri? page) : IPlatform
 
     public IExportPlatform Export { get; } = new BrowserExport();
 
+    public ISharedWordList SharedWordList { get; } = new InMemorySharedWordList();
+
     public Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName) =>
         throw new IOException("Saving projects isn't available in the browser yet.");
 

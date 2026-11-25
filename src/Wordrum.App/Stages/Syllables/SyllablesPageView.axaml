@@ -1,0 +1,137 @@
+<shell:InspectorPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:Wordrum.App.Shell"
+             xmlns:syllables="clr-namespace:Wordrum.App.Stages.Syllables"
+             x:Class="Wordrum.App.Stages.Syllables.SyllablesPageView"
+             x:DataType="syllables:SyllablesViewModel"
+             x:CompileBindings="True">
+  <!--
+    Syllables page: the lyrics as text on the left, the rhythm grid (Transcriber-style) beside it, and the rhythm,
+    timing and sound tools on the right.
+  -->
+  <Grid x:Name="PageGrid" ColumnDefinitions="*,8,300">
+    <Grid>
+      <Grid ColumnDefinitions="320,8,*">
+        <Border Classes="panel" Padding="12">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,8">
+              <TextBlock Classes="strong" Text="Lyrics" />
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="One line per phrase. Words are split into syllables automatically; '-' joins syllables (op-por-tu-ni-ty). Changing a word's split is remembered for the song." />
+            </StackPanel>
+            <TextBox Text="{Binding LyricsText, UpdateSourceTrigger=LostFocus}" AcceptsReturn="True" TextWrapping="Wrap"
+                     FontFamily="Consolas,Menlo,monospace" FontSize="13" VerticalContentAlignment="Top"
+                     IsEnabled="{Binding HasProject}" Watermark="Type or paste the lyrics here" />
+          </DockPanel>
+        </Border>
+        <GridSplitter Grid.Column="1" />
+        <Border Grid.Column="2" Classes="panel" Padding="8">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="4,0,0,6">
+              <TextBlock Classes="strong" Text="Rhythm" VerticalAlignment="Center" />
+              <TextBlock Classes="caption" VerticalAlignment="Center"
+                         Text="2–9 split · 1 merge · 0/R rest · ←/→ timing (Shift ×10) · Ctrl+←/→ select · double-click rest" />
+            </StackPanel>
+            <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Verses}" Margin="4,0,0,6">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="syllables:VerseLink">
+                  <Button Content="{Binding Name}" Margin="0,0,6,4" Padding="10,3"
+                          Command="{Binding $parent[ItemsControl].((syllables:SyllablesViewModel)DataContext).GoToVerseCommand}" CommandParameter="{Binding}"
+                          ToolTip.Tip="Go to the start of this verse" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ScrollViewer x:Name="GridScroller" HorizontalScrollBarVisibility="Disabled">
+              <syllables:RhythmGrid x:Name="Grid" ViewModel="{Binding}" />
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <GridSplitter Grid.Column="1" />
+
+    <Border Grid.Column="2" Classes="panel inspector">
+      <ScrollViewer>
+        <StackPanel Margin="12,8,12,12" Spacing="4" IsEnabled="{Binding HasProject}">
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Rhythm" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding SelectionText}" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Foreground="#F5A742" Text="{Binding UnplacedText}" IsVisible="{Binding HasUnplaced}" />
+              <UniformGrid Columns="5" IsEnabled="{Binding HasSelection}">
+                <Button Content="1" Command="{Binding SplitByCommand}" CommandParameter="1" ToolTip.Tip="Merge the selection into one note" />
+                <Button Content="2" Command="{Binding SplitByCommand}" CommandParameter="2" />
+                <Button Content="3" Command="{Binding SplitByCommand}" CommandParameter="3" />
+                <Button Content="4" Command="{Binding SplitByCommand}" CommandParameter="4" />
+                <Button Content="5" Command="{Binding SplitByCommand}" CommandParameter="5" />
+                <Button Content="6" Command="{Binding SplitByCommand}" CommandParameter="6" />
+                <Button Content="7" Command="{Binding SplitByCommand}" CommandParameter="7" />
+                <Button Content="8" Command="{Binding SplitByCommand}" CommandParameter="8" />
+                <Button Content="9" Command="{Binding SplitByCommand}" CommandParameter="9" />
+                <Button Content="Rest" Command="{Binding ToggleRestCommand}" ToolTip.Tip="Toggle rest (0 or R)" />
+              </UniformGrid>
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Timing (slide)" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding HasSelection}">
+              <TextBlock Classes="label" Text="{Binding SlideText}" />
+              <UniformGrid Columns="4">
+                <Button Content="−10" Command="{Binding NudgeByCommand}" CommandParameter="-10" ToolTip.Tip="10 ms earlier (Shift+←)" />
+                <Button Content="−1" Command="{Binding NudgeByCommand}" CommandParameter="-1" ToolTip.Tip="1 ms earlier (←)" />
+                <Button Content="+1" Command="{Binding NudgeByCommand}" CommandParameter="1" ToolTip.Tip="1 ms later (→)" />
+                <Button Content="+10" Command="{Binding NudgeByCommand}" CommandParameter="10" ToolTip.Tip="10 ms later (Shift+→)" />
+              </UniformGrid>
+              <UniformGrid Columns="3">
+                <Button Content="Interpolate" Command="{Binding InterpolateCommand}" ToolTip.Tip="Change evenly from the first selected note's timing to the last's" />
+                <Button Content="Copy prev." Command="{Binding CopyPreviousCommand}" ToolTip.Tip="Take the timing of the note before the selection" />
+                <Button Content="Reset" Command="{Binding ResetSlideCommand}" ToolTip.Tip="Back on the grid" />
+              </UniformGrid>
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Sound" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding SelectedWord}" />
+              <syllables:SoundEditor ViewModel="{Binding}" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Button Content="This occurrence" HorizontalAlignment="Stretch" Command="{Binding ApplyHereCommand}"
+                        ToolTip.Tip="Use these sounds for this word here only (e.g. a vowel bent to make a rhyme land)" />
+                <Button Grid.Column="1" Content="Every occurrence" HorizontalAlignment="Stretch" Command="{Binding ApplyEverywhereCommand}"
+                        ToolTip.Tip="Use these sounds for this word everywhere in the song" />
+              </Grid>
+              <CheckBox IsChecked="{Binding AlsoShared}" Content="Also add to my shared word list" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Button Content="Reset sound" HorizontalAlignment="Stretch" Command="{Binding ResetSoundCommand}" />
+                <Button Grid.Column="1" Content="Share word" HorizontalAlignment="Stretch" Command="{Binding AddWordToSharedCommand}"
+                        ToolTip.Tip="Add this word's split and sound to the word list used by all your songs" />
+              </Grid>
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header>
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Classes="strong" Text="To check" />
+                <TextBlock Classes="caption" VerticalAlignment="Center" Text="{Binding Flagged.Count}" />
+              </StackPanel>
+            </Expander.Header>
+            <ListBox x:Name="FlaggedList" ItemsSource="{Binding Flagged}" MaxHeight="260" SelectionChanged="OnFlaggedSelected">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="syllables:FlaggedWord">
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Problem}" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</shell:InspectorPage>

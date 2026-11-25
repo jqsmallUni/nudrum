@@ -11,6 +11,9 @@ using Wordrum.Core.Time;
 
 namespace Wordrum.App.Workspace;
 
+/// <summary>A decoded stem and where it sits against the mix (the stem's sound at t + offset is the mix's at t).</summary>
+public sealed record LoadedStem(StemKind Kind, string Path, DecodedAudio Audio, PeakPyramid Peaks, double OffsetSeconds);
+
 /// <summary>Cancel comes first so a dialog closed without a choice (its default value) cancels.</summary>
 public enum SaveChoice
 {
@@ -38,7 +41,7 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasProject), nameof(Title))]
-    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ImportAudioCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ImportAudioCommand), nameof(ImportStemCommand))]
     private ProjectSession? session;
 
     [ObservableProperty]
@@ -68,7 +71,7 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     partial void OnStatusChanged(string value) => DebugOutput.WriteLine(value);
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenVerseCommand), nameof(SaveCommand), nameof(ImportAudioCommand))]
+    [NotifyCanExecuteChangedFor(nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenVerseCommand), nameof(SaveCommand), nameof(ImportAudioCommand), nameof(ImportStemCommand))]
     private bool isBusy;
 
     public ProjectWorkspace(IPlatform platform)
@@ -78,6 +81,96 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     }
 
     public Transport Transport { get; }
+
+    private readonly Dictionary<StemKind, (string Path, DecodedAudio Audio, PeakPyramid Peaks)> stems = [];
+
+    /// <summary>A stem the project uses that has been decoded, with its current offset; null when there isn't one.</summary>
+    public LoadedStem? Stem(StemKind kind) =>
+        Project?.Song.Audio?.Stems[kind] is { } file && stems.TryGetValue(kind, out var loaded) && loaded.Path == file.Path
+            ? new LoadedStem(kind, file.Path, loaded.Audio, loaded.Peaks, file.OffsetSeconds)
+            : null;
+
+    /// <summary>
+    /// Imports a separated vocal or drum stem (from any external separator): copies it into the project, decodes it
+    /// and lines it up with the mix automatically (Docs/PLAN.md §7.1).
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task ImportStemAsync(string kindName)
+    {
+        if (ui is null || Storage is null || Session is null || !Enum.TryParse(kindName, out StemKind kind))
+            return;
+        if (!Storage.CanSave)
+        {
+            Status = "Save this verse as a Wordrum project first, then import stems into it.";
+            return;
+        }
+        if (Session.Current.Song.Audio is null)
+        {
+            Status = "Import the song's audio first; stems are lined up against it.";
+            return;
+        }
+
+        IReadOnlyList<IStorageFile> files = await ui.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = kind == StemKind.Vocals ? "Import vocal stem (acapella)" : "Import drum stem",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Audio") { Patterns = ["*.mp3", "*.wav", "*.m4a", "*.aac", "*.flac", "*.wma"] }]
+        });
+        if (files.Count == 0)
+            return;
+
+        IStorageFile file = files[0];
+        await RunBusyAsync($"Importing {file.Name}…", async () =>
+        {
+            string relativePath;
+            await using (Stream source = await file.OpenReadAsync())
+                relativePath = await Storage.ImportFileAsync(source, file.Name, ProjectPackage.AudioFolderName);
+            string hash;
+            await using (Stream copy = await Storage.OpenFileAsync(relativePath))
+                hash = await ContentHash.Sha256Async(copy);
+
+            DecodedAudio decoded = await DecodeAsync(relativePath);
+            DecodedAudio? mix = Audio;
+            (PeakPyramid peaks, double offset) = await platform.BackgroundRunner.RunAsync(_ => ValueTask.FromResult(
+                (PeakPyramid.Build(decoded), mix is null ? 0 : Wordrum.Analysis.Audio.StemAligner.FindOffset(mix, decoded))));
+
+            stems[kind] = (relativePath, decoded, peaks);
+            Execute(ProjectCommands.SetStem(kind, new StemFile(relativePath, hash, offset), $"Import {kind.ToString().ToLowerInvariant()} stem"));
+            await SaveSnapshotAsync();
+            Status = $"Imported the {kind.ToString().ToLowerInvariant()} stem {file.Name}" + (Math.Abs(offset) < 0.0005
+                ? "; it lines up with the mix."
+                : $"; it was {Math.Abs(offset) * 1000:0} ms {(offset > 0 ? "late" : "early")} against the mix, so it's shifted to line up.");
+        });
+    }
+
+    [RelayCommand]
+    private void RemoveStem(string kindName)
+    {
+        if (Enum.TryParse(kindName, out StemKind kind))
+            Execute(ProjectCommands.SetStem(kind, null));
+    }
+
+    private async Task LoadStemsAsync(Project project)
+    {
+        stems.Clear();
+        foreach (StemKind kind in Enum.GetValues<StemKind>())
+        {
+            if (project.Song.Audio?.Stems[kind] is not { } file)
+                continue;
+            try
+            {
+                DecodedAudio decoded = await DecodeAsync(file.Path);
+                PeakPyramid peaks = await platform.BackgroundRunner.RunAsync(_ => ValueTask.FromResult(PeakPyramid.Build(decoded)));
+                stems[kind] = (file.Path, decoded, peaks);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
+            {
+                Report($"The {kind.ToString().ToLowerInvariant()} stem couldn't be loaded: {e.Message}");
+            }
+        }
+        if (stems.Count > 0)
+            ProjectChanged?.Invoke(this, new ProjectChangedEventArgs(ChangeScope.Audio, ChangeKind.Edit));
+    }
 
     public Project? Project => Session?.Current;
 
@@ -321,6 +414,7 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
             try
             {
                 await LoadAudioAsync(await DecodeAsync(source.Path));
+                await LoadStemsAsync(project);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
             {

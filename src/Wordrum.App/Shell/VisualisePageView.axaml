@@ -8,7 +8,8 @@
              x:CompileBindings="True">
   <!-- Visualise page: the verse display above the timeline, the mode's inspector on the right. -->
   <Grid x:Name="PageGrid" ColumnDefinitions="*,8,300">
-    <Grid RowDefinitions="*,260" RowSpacing="8">
+    <!-- Drag the bar above the timeline to resize it; the height carries across pages. -->
+    <Grid x:Name="StageGrid" RowDefinitions="*,8,260">
       <Border Classes="panel" Background="{StaticResource Bg.Stage}" Padding="16">
         <Grid RowDefinitions="Auto,*">
           <TextBlock Classes="caption" Text="{Binding Settings.CanvasCaption}" Margin="2,0,0,8" />
@@ -19,7 +20,9 @@
                      Text="Create or open a project, then import a verse to see it here." />
         </Grid>
       </Border>
-      <timeline:TimelinePanel Grid.Row="1" DataContext="{Binding Timeline}" />
+      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="Transparent" Cursor="SizeNorthSouth"
+                    ToolTip.Tip="Drag to resize the timeline" />
+      <timeline:TimelinePanel Grid.Row="2" DataContext="{Binding Timeline}" />
     </Grid>
 
     <GridSplitter Grid.Column="1" />

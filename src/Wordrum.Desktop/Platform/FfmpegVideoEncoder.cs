@@ -165,15 +165,21 @@ public sealed class FfmpegVideoEncoder(string ffmpegPath) : IVideoEncoder
             TryDelete(destination);
     }
 
+    /// <summary>Deletes a file, retrying briefly: Windows can keep it locked for a moment after FFmpeg is killed.</summary>
     private static void TryDelete(string? path)
     {
-        try
+        for (int attempt = 0; attempt < 20 && path is not null && File.Exists(path); attempt++)
         {
-            if (path is not null && File.Exists(path))
+            try
+            {
                 File.Delete(path);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
         }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
     }
 }
 

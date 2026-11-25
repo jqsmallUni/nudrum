@@ -28,10 +28,10 @@ public class SceneCompilerTests : IDisposable
         Assert.Equal(9, scene.Timing.Length);
         Assert.All(scene.Runs, run => Assert.True(run.IsPrimary));
 
-        // 120 BPM: "Back" at beat 4 = 2 s, lead-in of half a beat before it, half a beat long.
+        // 120 BPM: "Back" at beat 4 = 2 s, the default 0.2-beat lead-in before it, half a beat long.
         SyllableTiming back = scene.Timing[0];
         Assert.Equal(2.0, back.Onset, 9);
-        Assert.Equal(1.75, back.LeadInStart, 9);
+        Assert.Equal(1.9, back.LeadInStart, 9);
         Assert.Equal(2.25, back.End, 9);
     }
 
@@ -125,11 +125,11 @@ public class SceneCompilerTests : IDisposable
         CompiledScene scene = compiler.Compile(PlanExample());
 
         Assert.True(double.IsNaN(scene.Rows[0].ActiveFrom), "row 0 has no lyrics");
-        Assert.Equal(1.75, scene.Rows[1].ActiveFrom, 9);
-        Assert.Equal(3.75, scene.Rows[2].ActiveFrom, 9);
+        Assert.Equal(1.9, scene.Rows[1].ActiveFrom, 9);
+        Assert.Equal(3.9, scene.Rows[2].ActiveFrom, 9);
         Assert.Equal([1, 2], scene.Scroll.Steps.Select(step => step.Row));
         Assert.Equal(1, scene.Scroll.ValueAt(0));
-        Assert.Equal(2, scene.Scroll.ValueAt(3.75));
+        Assert.Equal(2, scene.Scroll.ValueAt(3.9));
         Assert.Equal(scene.RowSpacing * 2, scene.Rows[2].BaselineY, 3);
     }
 

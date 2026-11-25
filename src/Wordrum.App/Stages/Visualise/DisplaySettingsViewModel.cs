@@ -47,28 +47,28 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
     /// <summary>Beats across the screen (S).</summary>
     public decimal ScreenWidth
     {
-        get => (decimal)Ruler.ScreenWidth.StepValueAt(Tick.Zero, 8);
+        get => (decimal)Ruler.ScreenWidth.StepValueAt(Tick.Zero, RulerSettings.DefaultScreenWidth);
         set => SetRuler(r => r with { ScreenWidth = ParamTrack<double>.Constant((double)value) }, "Set screen width");
     }
 
     /// <summary>Beats between rows (L).</summary>
     public decimal LoopWidth
     {
-        get => (decimal)Ruler.LoopWidth.StepValueAt(Tick.Zero, 4);
+        get => (decimal)Ruler.LoopWidth.StepValueAt(Tick.Zero, RulerSettings.DefaultLoopWidth);
         set => SetRuler(r => r with { LoopWidth = ParamTrack<double>.Constant((double)value) }, "Set loop width");
     }
 
     /// <summary>Where the row's first downbeat sits across the screen, in percent.</summary>
     public decimal PlacementPercent
     {
-        get => Percent(Ruler.Placement.StepValueAt(Tick.Zero, 0.25));
+        get => Percent(Ruler.Placement.StepValueAt(Tick.Zero, RulerSettings.DefaultPlacement));
         set => SetRuler(r => r with { Placement = ParamTrack<double>.Constant((double)value / 100) }, "Set placement");
     }
 
     /// <summary>Where the active row sits down the screen, in percent.</summary>
     public decimal VerticalPercent
     {
-        get => Percent(Ruler.VerticalPosition.StepValueAt(Tick.Zero, 0.67));
+        get => Percent(Ruler.VerticalPosition.StepValueAt(Tick.Zero, RulerSettings.DefaultVerticalPosition));
         set => SetRuler(r => r with { VerticalPosition = ParamTrack<double>.Constant((double)value / 100) }, "Set ruler height");
     }
 

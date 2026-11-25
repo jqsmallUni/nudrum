@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        Analysis (Docs/PLAN.md §7): language now (pronunciation, syllabification), DSP later (onsets, beats, drums).
+        No UI and no OS access; everything returns plain data the app turns into commands.
+    -->
+
+    <PropertyGroup>
+        <IsAotCompatible>true</IsAotCompatible>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Wordrum.Analysis.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- CMUdict 0.7b (cmusphinx/cmudict), BSD-style licence in CMUDICT-LICENSE.txt. -->
+        <EmbeddedResource Include="Language\Data\cmudict.dict.gz" LogicalName="Wordrum.Analysis.cmudict.dict.gz" />
+        <None Include="Language\Data\CMUDICT-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Wordrum.Core\Wordrum.Core.csproj" />
+        <ProjectReference Include="..\Wordrum.Audio\Wordrum.Audio.csproj" />
+    </ItemGroup>
+
+</Project>

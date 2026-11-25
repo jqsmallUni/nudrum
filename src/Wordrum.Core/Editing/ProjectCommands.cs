@@ -20,7 +20,7 @@ public static class ProjectCommands
 
     public static IEditCommand AddSection(string name, Tick start, Tick end, DisplayBreak displayBreak = DisplayBreak.Continue) => new EditCommand(
         "Add section",
-        ChangeScope.Sections | ChangeScope.Meta,
+        ChangeScope.Sections | ChangeScope.Lyrics | ChangeScope.Meta,
         project =>
         {
             if (end <= start)
@@ -29,7 +29,7 @@ public static class ProjectCommands
             project = project.AllocateId(out int id);
             var section = new Section { Id = new SectionId(id), Name = name, Start = start, End = end, DisplayBreak = displayBreak };
             var sections = project.Song.Sections.Add(section).Sort((a, b) => a.Start.CompareTo(b.Start));
-            return project with { Song = project.Song with { Sections = sections } };
+            return RhythmCommands.Pour(project with { Song = project.Song with { Sections = sections } });
         });
 
     public static IEditCommand SetAudio(AudioSource? audio) => new EditCommand(
@@ -37,10 +37,21 @@ public static class ProjectCommands
         ChangeScope.Audio,
         project => project with { Song = project.Song with { Audio = audio } });
 
+    /// <summary>Sets, replaces or (with null) removes a stem.</summary>
+    public static IEditCommand SetStem(StemKind kind, StemFile? file, string? name = null) => new EditCommand(
+        name ?? (file is null ? $"Remove {kind.ToString().ToLowerInvariant()} stem" : $"Set {kind.ToString().ToLowerInvariant()} stem"),
+        ChangeScope.Audio,
+        project =>
+        {
+            if (project.Song.Audio is not { } audio || audio.Stems[kind] == file)
+                return project;
+            return project with { Song = project.Song with { Audio = audio with { Stems = audio.Stems.With(kind, file) } } };
+        });
+
     /// <summary>Changes one section. Sections are re-sorted by start; an edit that would make a section empty is ignored.</summary>
     public static IEditCommand UpdateSection(SectionId id, Func<Section, Section> update, string name = "Edit section") => new EditCommand(
         name,
-        ChangeScope.Sections,
+        ChangeScope.Sections | ChangeScope.Lyrics,
         project =>
         {
             var sections = project.Song.Sections;
@@ -55,16 +66,16 @@ public static class ProjectCommands
                 return project;
 
             var sorted = sections.SetItem(i, updated).Sort((a, b) => a.Start.CompareTo(b.Start));
-            return project with { Song = project.Song with { Sections = sorted } };
+            return RhythmCommands.Pour(project with { Song = project.Song with { Sections = sorted } });
         });
 
     public static IEditCommand DeleteSection(SectionId id) => new EditCommand(
         "Delete section",
-        ChangeScope.Sections,
+        ChangeScope.Sections | ChangeScope.Lyrics,
         project =>
         {
             var sections = project.Song.Sections.RemoveAll(s => s.Id == id);
-            return sections.Length == project.Song.Sections.Length ? project : project with { Song = project.Song with { Sections = sections } };
+            return sections.Length == project.Song.Sections.Length ? project : RhythmCommands.Pour(project with { Song = project.Song with { Sections = sections } });
         });
 
     /// <summary>Changes the song-wide lyric display settings.</summary>

@@ -23,6 +23,8 @@ internal sealed class FakePlatform(IProjectStorage? startupProject = null) : IPl
 
     public IExportPlatform Export => FakeExport;
 
+    public ISharedWordList SharedWordList { get; } = new InMemorySharedWordList();
+
     /// <summary>What "create project" picks; null cancels.</summary>
     public IProjectStorage? NewProjectTarget { get; set; }
 

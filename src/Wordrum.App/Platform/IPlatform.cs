@@ -18,6 +18,8 @@ public interface IPlatform
 
     IExportPlatform Export { get; }
 
+    ISharedWordList SharedWordList { get; }
+
     /// <summary>Asks where to create a new project. Null when the user cancels.</summary>
     Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName);
 

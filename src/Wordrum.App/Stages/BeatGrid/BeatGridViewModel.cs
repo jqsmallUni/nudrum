@@ -57,6 +57,8 @@ public sealed partial class BeatGridViewModel : ObservableObject, ITimelineHost
 
     public PeakPyramid? Peaks => Workspace.Peaks;
 
+    public LoadedStem? Stem(StemKind kind) => Workspace.Stem(kind);
+
     public double DurationSeconds => Workspace.Audio?.DurationSeconds ?? Workspace.Project?.Song.Audio?.DurationSeconds ?? 0;
 
     public SectionId? SelectedSection

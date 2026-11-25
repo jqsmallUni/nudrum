@@ -59,8 +59,10 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         {
             foreach (Word word in song.Lyrics.Phrases[p].Words)
             {
-                if (!word.Syllables.IsDefaultOrEmpty)
-                    words.Add((word, p));
+                // Syllables the rhythm has no note for yet aren't shown.
+                ImmutableArray<Syllable> placed = word.Syllables.IsDefault ? [] : [.. word.Syllables.Where(s => s.IsPlaced)];
+                if (!placed.IsEmpty)
+                    words.Add((word with { Syllables = placed }, p));
             }
         }
         words.Sort((a, b) => a.Word.Syllables[0].Onset.CompareTo(b.Word.Syllables[0].Onset));
@@ -73,13 +75,14 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
             foreach (Syllable syllable in word.Syllables)
             {
                 Tick leadIn = Tick.Max(Tick.Zero, syllable.LeadIn ?? defaultLeadIn);
-                double onset = tempo.SecondsAt(syllable.Onset);
+                // Lit at the sung time (grid + slide); laid out on the grid.
+                double onset = tempo.SecondsAt(syllable.SungOnset);
                 timingIndex[syllable.Id] = timing.Count;
                 timing.Add(new SyllableTiming(
                     syllable.Id,
-                    Math.Min(onset, tempo.SecondsAt(syllable.Onset - leadIn)),
+                    Math.Min(onset, tempo.SecondsAt(syllable.SungOnset - leadIn)),
                     onset,
-                    Math.Max(onset, tempo.SecondsAt(syllable.End))));
+                    Math.Max(onset, tempo.SecondsAt(syllable.End + syllable.Slide))));
             }
         }
 

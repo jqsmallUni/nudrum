@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.VisualTree;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -72,6 +73,9 @@ public sealed class TimelineView : Panel
         get => GetValue(PlayheadSecondsProperty);
         set => SetValue(PlayheadSecondsProperty, value);
     }
+
+    /// <summary>The least height a filling lane (the waveform) gets before the timeline scrolls instead.</summary>
+    public const double MinimumFillHeight = 120;
 
     public AvaloniaList<TimelineLane> Lanes { get; } = [];
 
@@ -178,9 +182,12 @@ public sealed class TimelineView : Panel
     {
         foreach (Control child in Children)
             child.Measure(availableSize);
+        // Inside a scroll viewer the height is unbounded: ask for every lane's height, with room for the filling lanes
+        // to be useful. The scroll viewer then gives at least the visible height, and filling lanes take what's spare.
+        double wanted = Lanes.Sum(l => l.Fill ? MinimumFillHeight : l.Height);
         return new Size(
             double.IsInfinity(availableSize.Width) ? 0 : availableSize.Width,
-            double.IsInfinity(availableSize.Height) ? Lanes.Sum(l => l.Fill ? 40 : l.Height) : availableSize.Height);
+            double.IsInfinity(availableSize.Height) ? wanted : Math.Max(wanted, availableSize.Height));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -191,7 +198,7 @@ public sealed class TimelineView : Panel
 
         double fixedHeight = Lanes.Where(l => !l.Fill).Sum(l => l.Height);
         int fillCount = Lanes.Count(l => l.Fill);
-        double fillHeight = fillCount == 0 ? 0 : Math.Max(40, (finalSize.Height - fixedHeight) / fillCount);
+        double fillHeight = fillCount == 0 ? 0 : Math.Max(MinimumFillHeight, (finalSize.Height - fixedHeight) / fillCount);
         double top = 0;
         foreach (LaneControl control in laneControls)
         {
@@ -211,6 +218,17 @@ public sealed class TimelineView : Panel
         base.OnPointerWheelChanged(e);
         if (Viewport is not { } viewport)
             return;
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            // Shift + wheel scrolls the lanes vertically (the timeline sits in a scroll viewer).
+            if (this.FindAncestorOfType<ScrollViewer>() is { } scroller)
+            {
+                scroller.Offset = scroller.Offset.WithY(Math.Clamp(scroller.Offset.Y - (e.Delta.Y + e.Delta.X) * 40, 0, Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height)));
+                e.Handled = true;
+            }
+            return;
+        }
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             viewport.ZoomAt(Math.Max(0, e.GetPosition(this).X - LabelWidth), Math.Pow(1.2, e.Delta.Y));

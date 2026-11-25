@@ -18,6 +18,7 @@
         <ProjectReference Include="..\Wordrum.Export\Wordrum.Export.csproj" />
         <ProjectReference Include="..\Wordrum.Layout\Wordrum.Layout.csproj" />
         <ProjectReference Include="..\Wordrum.Rendering\Wordrum.Rendering.csproj" />
+        <ProjectReference Include="..\Wordrum.Analysis\Wordrum.Analysis.csproj" />
     </ItemGroup>
 
 </Project>

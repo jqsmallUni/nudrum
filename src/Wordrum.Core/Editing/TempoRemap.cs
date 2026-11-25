@@ -51,6 +51,12 @@ public static class TempoRemap
 
         Drums drums = song.Drums with { Hits = [.. song.Drums.Hits.Select(hit => hit with { At = map(hit.At) })] };
 
+        ImmutableArray<RhythmNote> rhythm = song.Rhythm.IsDefault ? [] : [.. song.Rhythm.Select(note =>
+        {
+            Tick start = map(note.Start), end = map(note.End);
+            return note with { Start = start, Length = Tick.Max(new Tick(1), end - start) };
+        })];
+
         RulerSettings ruler = project.Visualisation.Layout.Ruler;
         ruler = ruler with
         {
@@ -62,7 +68,7 @@ public static class TempoRemap
 
         return project with
         {
-            Song = song with { TempoMap = after, Sections = sections, Lyrics = lyrics, Drums = drums },
+            Song = song with { TempoMap = after, Sections = sections, Lyrics = lyrics, Drums = drums, Rhythm = rhythm },
             Visualisation = project.Visualisation with { Layout = project.Visualisation.Layout with { Ruler = ruler } }
         };
     }

@@ -11,7 +11,7 @@
       <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,*,Auto" Margin="4,0,0,8" MinHeight="32">
         <TextBlock Classes="title" VerticalAlignment="Center" Text="{Binding $parent[timeline:TimelinePanel].Title}" />
         <TextBlock Grid.Column="1" Classes="caption" VerticalAlignment="Center" Margin="10,1,0,0"
-                   Text="Scroll to pan · Ctrl + scroll to zoom" />
+                   Text="Scroll to pan · Ctrl + scroll to zoom · Shift + scroll for more lanes" />
         <ContentPresenter Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0"
                           Content="{Binding $parent[timeline:TimelinePanel].HeaderTools}" />
         <Button Grid.Column="3" Classes="tool" Click="OnFitClicked" ToolTip.Tip="Show the whole song">
@@ -19,10 +19,13 @@
         </Button>
       </Grid>
       <Border CornerRadius="8" ClipToBounds="True">
-        <timeline:TimelineView x:Name="Timeline"
-                               Host="{Binding}"
-                               Viewport="{Binding Viewport}"
-                               PlayheadSeconds="{Binding Workspace.Transport.PositionSeconds}" />
+        <!-- Lanes keep their heights; when they don't all fit, scroll them vertically. -->
+        <ScrollViewer x:Name="LaneScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <timeline:TimelineView x:Name="Timeline"
+                                 Host="{Binding}"
+                                 Viewport="{Binding Viewport}"
+                                 PlayheadSeconds="{Binding Workspace.Transport.PositionSeconds}" />
+        </ScrollViewer>
       </Border>
     </DockPanel>
   </Border>

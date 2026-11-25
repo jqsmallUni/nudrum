@@ -1,0 +1,203 @@
+using System.Collections.Immutable;
+using Wordrum.Core.Model;
+using Wordrum.Core.Time;
+
+namespace Wordrum.Core.Editing;
+
+/// <summary>
+/// The Transcriber-style rhythm editor's edits. Notes are addressed by their index in <see cref="Song.Rhythm"/>
+/// (time order). Every edit ends by pouring the syllables into the sung notes, so the lyrics always follow the rhythm.
+/// </summary>
+public static class RhythmCommands
+{
+    public const ChangeScope Scope = ChangeScope.Lyrics;
+
+    /// <summary>
+    /// Fills the lyrics' syllables, in order, into the sung notes, in order: each takes its note's start, length and
+    /// slide. Syllables past the last sung note are left unplaced (zero length) until the rhythm has room for them.
+    /// With no rhythm, the syllables keep their own timing.
+    /// </summary>
+    public static Project Pour(Project project)
+    {
+        ImmutableArray<RhythmNote> rhythm = Effective(project);
+        if (rhythm.IsDefaultOrEmpty)
+            return project;
+        // Keep what the lyrics were poured into, so poured syllables are never mistaken for timing without a rhythm.
+        if (project.Song.Rhythm.IsDefaultOrEmpty)
+            project = project with { Song = project.Song with { Rhythm = rhythm } };
+
+        RhythmNote[] sung = [.. rhythm.Where(n => !n.IsRest)];
+        Tick after = rhythm[^1].End;
+        int k = 0;
+        Lyrics lyrics = project.Song.Lyrics;
+        var phrases = lyrics.Phrases.Select(phrase => phrase with
+        {
+            Words = [.. phrase.Words.Select(word => word with
+            {
+                Syllables = [.. word.Syllables.Select(syllable =>
+                {
+                    RhythmNote? note = k < sung.Length ? sung[k] : null;
+                    k++;
+                    return note is null
+                        ? syllable with { Onset = after, Duration = Tick.Zero, Slide = Tick.Zero }
+                        : syllable with { Onset = note.Start, Duration = note.Length, Slide = note.Slide };
+                })]
+            })]
+        }).ToImmutableArray();
+        return project with { Song = project.Song with { Lyrics = lyrics with { Phrases = phrases } } };
+    }
+
+    /// <summary>
+    /// The rhythm as the editor and the lyrics see it: the stored notes, plus by default one note per bar for every bar of
+    /// a verse (or, with no verses, of the beat grid) that has no notes yet. The defaults are sung notes, so lyrics pour
+    /// straight into new verses; for lyrics timed without a rhythm (older imports) they are rests, so that timing stays.
+    /// The defaults are stored once lyrics are poured into them.
+    /// </summary>
+    public static ImmutableArray<RhythmNote> Effective(Project project)
+    {
+        Song song = project.Song;
+        ImmutableArray<RhythmNote> stored = song.Rhythm.IsDefault ? [] : song.Rhythm;
+        bool fromTiming = stored.IsEmpty && song.Lyrics.AllSyllables().Any(s => s.IsPlaced);
+        List<RhythmNote> notes = [.. fromTiming ? FromSyllables(song.Lyrics) : stored];
+
+        TempoMap map = song.TempoMap;
+        if (!map.HasGrid)
+            return [.. notes];
+        IEnumerable<(Tick Start, Tick End)> ranges = song.Sections.IsDefaultOrEmpty
+            ? [(Tick.Zero, Tick.FromBeats(map.TotalBeats))]
+            : song.Sections.Select(s => (s.Start, s.End));
+
+        bool added = false;
+        foreach ((Tick from, Tick to) in ranges)
+        {
+            if (to <= from)
+                continue;
+            int firstBar = map.BarAt(from).Bar, lastBar = map.BarAt(to - new Tick(1)).Bar;
+            for (int bar = firstBar; bar <= lastBar; bar++)
+            {
+                Tick start = Tick.Max(Tick.FromBeats(map.FirstBeatOfBar(bar)), from);
+                Tick end = Tick.Min(Tick.FromBeats(map.FirstBeatOfBar(bar + 1)), to);
+                if (end <= start || notes.Any(n => n.Start < end && n.End > start))
+                    continue;
+                notes.Add(new RhythmNote(start, end - start, IsRest: fromTiming));
+                added = true;
+            }
+        }
+        return added ? [.. notes.OrderBy(n => n.Start)] : [.. notes];
+    }
+
+    /// <summary>A rhythm matching the syllables' current timing: one sung note per syllable, rests in the gaps.</summary>
+    public static ImmutableArray<RhythmNote> FromSyllables(Lyrics lyrics)
+    {
+        var notes = ImmutableArray.CreateBuilder<RhythmNote>();
+        Tick end = Tick.Zero;
+        bool first = true;
+        foreach (Syllable s in lyrics.AllSyllables().Where(s => s.IsPlaced).OrderBy(s => s.Onset))
+        {
+            if (!first && s.Onset > end)
+                notes.Add(new RhythmNote(end, s.Onset - end, IsRest: true));
+            Tick start = first ? s.Onset : Tick.Max(s.Onset, end);
+            notes.Add(new RhythmNote(start, Tick.Max(new Tick(1), s.End - start), Slide: s.Slide));
+            end = start + Tick.Max(new Tick(1), s.End - start);
+            first = false;
+        }
+        return notes.ToImmutable();
+    }
+
+    /// <summary>
+    /// Replaces notes <paramref name="first"/>..<paramref name="last"/> with <paramref name="parts"/> equal sung
+    /// notes spanning the same time: 2–9 subdivides (triplets and quintuplets included), 1 merges. The first new note
+    /// keeps the first old note's slide.
+    /// </summary>
+    public static IEditCommand Subdivide(int first, int last, int parts) => Edit(
+        parts == 1 ? "Merge notes" : $"Split into {parts}",
+        rhythm =>
+        {
+            if (parts < 1 || !Valid(rhythm, first, last))
+                return rhythm;
+            Tick start = rhythm[first].Start, end = rhythm[last].End;
+            long span = (end - start).Value;
+            if (span < parts)
+                return rhythm;
+            var replacement = new List<RhythmNote>(parts);
+            for (int i = 0; i < parts; i++)
+            {
+                Tick from = start + new Tick(span * i / parts), to = start + new Tick(span * (i + 1) / parts);
+                replacement.Add(new RhythmNote(from, to - from, Slide: i == 0 ? rhythm[first].Slide : Tick.Zero));
+            }
+            return rhythm.RemoveRange(first, last - first + 1).InsertRange(first, replacement);
+        });
+
+    /// <summary>Turns the notes into rests, or back into sung notes when they all are rests already.</summary>
+    public static IEditCommand ToggleRest(int first, int last) => Edit("Toggle rest", rhythm =>
+    {
+        if (!Valid(rhythm, first, last))
+            return rhythm;
+        bool makeRest = !Enumerable.Range(first, last - first + 1).All(i => rhythm[i].IsRest);
+        return Update(rhythm, first, last, (_, n) => n with { IsRest = makeRest, Slide = makeRest ? Tick.Zero : n.Slide });
+    });
+
+    /// <summary>Moves the notes' slide by <paramref name="delta"/> ticks.</summary>
+    public static IEditCommand NudgeSlide(int first, int last, Tick delta) => Edit("Nudge timing", rhythm =>
+        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = n.Slide + delta }) : rhythm);
+
+    public static IEditCommand SetSlide(int first, int last, Tick slide) => Edit(slide == Tick.Zero ? "Reset timing" : "Set timing", rhythm =>
+        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = slide }) : rhythm);
+
+    /// <summary>Slides in between change linearly (by position) from the first selected note's slide to the last's.</summary>
+    public static IEditCommand InterpolateSlide(int first, int last) => Edit("Interpolate timing", rhythm =>
+    {
+        if (!Valid(rhythm, first, last) || last - first < 2)
+            return rhythm;
+        RhythmNote a = rhythm[first], b = rhythm[last];
+        double span = (b.Start - a.Start).Value;
+        return Update(rhythm, first, last, (_, n) =>
+        {
+            if (n.IsRest || span <= 0)
+                return n;
+            double t = (n.Start - a.Start).Value / span;
+            return n with { Slide = new Tick((long)Math.Round(a.Slide.Value + (b.Slide - a.Slide).Value * t)) };
+        });
+    });
+
+    /// <summary>Each selected note takes the slide of the sung note before the selection.</summary>
+    public static IEditCommand CopySlideFromPrevious(int first, int last) => Edit("Copy timing", rhythm =>
+    {
+        if (!Valid(rhythm, first, last))
+            return rhythm;
+        int source = first - 1;
+        while (source >= 0 && rhythm[source].IsRest)
+            source--;
+        return source < 0 ? rhythm : Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = rhythm[source].Slide });
+    });
+
+    /// <summary>Replaces the whole rhythm (used when importing).</summary>
+    public static IEditCommand SetRhythm(ImmutableArray<RhythmNote> rhythm, string name = "Set rhythm") => Edit(name, _ => rhythm);
+
+    private static bool Valid(ImmutableArray<RhythmNote> rhythm, int first, int last) =>
+        first >= 0 && last >= first && last < rhythm.Length;
+
+    private static ImmutableArray<RhythmNote> Update(ImmutableArray<RhythmNote> rhythm, int first, int last, Func<int, RhythmNote, RhythmNote> change)
+    {
+        var builder = rhythm.ToBuilder();
+        for (int i = first; i <= last; i++)
+            builder[i] = change(i, rhythm[i]);
+        return builder.ToImmutable();
+    }
+
+    private static IEditCommand Edit(string name, Func<ImmutableArray<RhythmNote>, ImmutableArray<RhythmNote>> change) =>
+        Edit(name, (rhythm, _) => change(rhythm));
+
+    /// <summary>
+    /// Applies a rhythm change to the <see cref="Effective"/> rhythm (so the default bar notes, or a rhythm built from
+    /// older timing, are where editing starts), stores the result and pours the lyrics into it.
+    /// </summary>
+    private static IEditCommand Edit(string name, Func<ImmutableArray<RhythmNote>, Project, ImmutableArray<RhythmNote>> change) => new EditCommand(name, Scope, project =>
+    {
+        ImmutableArray<RhythmNote> before = Effective(project);
+        ImmutableArray<RhythmNote> after = change(before, project);
+        if (after.SequenceEqual(before))
+            return project;
+        return Pour(project with { Song = project.Song with { Rhythm = after } });
+    });
+}

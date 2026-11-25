@@ -50,9 +50,9 @@ public static class RulerGeometry
         do
         {
             Tick at = Tick.FromBeats(origin);
-            double screen = Math.Max(MinimumWidth, ruler.ScreenWidth.StepValueAt(at, 8));
-            double loop = Math.Max(MinimumWidth, ruler.LoopWidth.StepValueAt(at, 4));
-            double placement = Math.Clamp(ruler.Placement.StepValueAt(at, 0.25), 0, 1);
+            double screen = Math.Max(MinimumWidth, ruler.ScreenWidth.StepValueAt(at, RulerSettings.DefaultScreenWidth));
+            double loop = Math.Max(MinimumWidth, ruler.LoopWidth.StepValueAt(at, RulerSettings.DefaultLoopWidth));
+            double placement = Math.Clamp(ruler.Placement.StepValueAt(at, RulerSettings.DefaultPlacement), 0, 1);
             rows.Add(new RowFrame(rows.Count, origin, screen, loop, placement));
             origin += loop;
         }

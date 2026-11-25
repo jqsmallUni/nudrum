@@ -89,6 +89,10 @@ public static class LegacyJsonImporter
         // ---------- Beat grid ----------
         double lastBeat = notes.Count == 0 ? 0 : notes.Max(note => (note.Onset + note.Duration).Beats);
         BeatSection grid = ReadTiming(root, options, lastBeat);
+        // Slide is stored as a fraction of a beat, so it follows the tempo.
+        Tick SlideOf(LegacyNote note) => Tick.FromBeats(note.SlideMs / 1000 / grid.BeatSeconds);
+        ImmutableArray<RhythmNote> rhythm = [.. notes.Where(n => n.Duration > Tick.Zero).OrderBy(n => n.Onset)
+            .Select(n => n.Text.Length > 0 ? new RhythmNote(n.Onset, n.Duration, Slide: SlideOf(n)) : new RhythmNote(n.Onset, n.Duration, IsRest: true))];
         var tempoMap = new TempoMap { Sections = [grid] };
 
         // ---------- Phrases and words ----------
@@ -133,6 +137,7 @@ public static class LegacyJsonImporter
                     Text = text,
                     Onset = note.Onset,
                     Duration = note.Duration,
+                    Slide = SlideOf(note),
                     SoundOverride = note.Stressed ? new SyllableSoundOverride { Stress = 1 } : null
                 });
             }
@@ -203,7 +208,8 @@ public static class LegacyJsonImporter
                 TempoMap = tempoMap,
                 Sections = [section],
                 Lyrics = new Lyrics { Phrases = phrases.ToImmutable() },
-                Rhymes = rhymeGroups.ToImmutable()
+                Rhymes = rhymeGroups.ToImmutable(),
+                Rhythm = rhythm
             },
             Visualisation = project.Visualisation with
             {
@@ -217,7 +223,8 @@ public static class LegacyJsonImporter
 
     // ---------- Reading ----------
 
-    private sealed record LegacyNote(int Index, string Text, Tick Onset, Tick Duration, bool Stressed, string Colour);
+    /// <param name="SlideMs">The Transcriber's timing nudge, in milliseconds.</param>
+    private sealed record LegacyNote(int Index, string Text, Tick Onset, Tick Duration, bool Stressed, string Colour, double SlideMs = 0);
 
     private static JsonDocument Parse(string json)
     {
@@ -251,7 +258,8 @@ public static class LegacyJsonImporter
             bool oldest = values.Length >= 4 && values[3].ValueKind is JsonValueKind.True or JsonValueKind.False;
             LegacyNote note = oldest
                 ? new LegacyNote(index, text, Tick.FromBeats(ReadDouble(values, 1)), Tick.FromBeats(ReadDouble(values, 2)), ReadBool(values, 3), ReadString(values, 4))
-                : new LegacyNote(index, text, Fraction(values, 1), Fraction(values, 3), ReadBool(values, 5), ReadString(values, 6));
+                : new LegacyNote(index, text, Fraction(values, 1), Fraction(values, 3), ReadBool(values, 5), ReadString(values, 6),
+                    values.Length > 7 && values[7].ValueKind == JsonValueKind.Number ? values[7].GetDouble() : 0);
             notes.Add(note);
         }
 
