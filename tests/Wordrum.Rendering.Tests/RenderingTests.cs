@@ -49,6 +49,24 @@ public class TransitionTests
     }
 
     [Fact]
+    public void Stretch_widens_from_narrow_to_full()
+    {
+        float start = Transitions.Evaluate(Timing, TransitionKind.Stretch, TransitionSpan.Duration, 2.0)!.Value.WidthScale;
+        float half = Transitions.Evaluate(Timing, TransitionKind.Stretch, TransitionSpan.Duration, 2.5)!.Value.WidthScale;
+        float end = Transitions.Evaluate(Timing, TransitionKind.Stretch, TransitionSpan.Duration, 3.0)!.Value.WidthScale;
+
+        Assert.True(start < 0.3f && start < half && half < end);
+        Assert.Equal(1f, end, 5);
+    }
+
+    [Fact]
+    public void Typewriter_types_across_the_span()
+    {
+        Assert.Equal(0.25f, Transitions.Evaluate(Timing, TransitionKind.Typewriter, TransitionSpan.Duration, 2.25)!.Value.Typed!.Value, 5);
+        Assert.Null(Transitions.Evaluate(Timing, TransitionKind.Fade, TransitionSpan.Duration, 2.25)!.Value.Typed);
+    }
+
+    [Fact]
     public void A_zero_length_span_shows_the_end_state()
     {
         var instant = new SyllableTiming(new SyllableId(1), 2, 2, 2);
@@ -91,7 +109,7 @@ public class FrameEvaluatorTests : IDisposable
                     {
                         ScreenWidth = ParamTrack<double>.Constant(8),
                         LoopWidth = ParamTrack<double>.Constant(4),
-                        Placement = ParamTrack<double>.Constant(0.25),
+                        Downbeat = ParamTrack<double>.Constant(2),        // a quarter of 8 beats
                         VerticalPosition = ParamTrack<double>.Constant(0.5)
                     }
                 }
@@ -188,6 +206,29 @@ public class FrameEvaluatorTests : IDisposable
         using SKImage image = surface.Snapshot();
         using SKPixmap pixels = image.PeekPixels();
         return pixels.GetPixelSpan().ToArray();
+    }
+
+    [Fact]
+    public void A_typewriter_reveals_whole_letters_with_a_cursor_over_the_next()
+    {
+        CompiledScene scene = Compile(p => p with
+        {
+            Visualisation = p.Visualisation with
+            {
+                Look = p.Visualisation.Look with
+                {
+                    LyricDisplay = new LyricDisplay { Transition = TransitionKind.Typewriter, TransitionSpan = TransitionSpan.Duration, RowSpacing = 0.11 }
+                }
+            }
+        });
+
+        // "block" (beat 1.5, a beat long) half typed: a clip and a cursor in the rhyme's red.
+        FrameDescription frame = FrameEvaluator.Evaluate(scene, 2.0 * Beat);
+        GlyphItem block = frame.Glyphs.Single(g => g.Syllable == scene.Runs[3].Syllable);
+        Assert.NotNull(block.Clip);
+        BandItem cursor = Assert.Single(frame.Overlays);
+        Assert.Equal(SKColors.Red, cursor.Colour);
+        Assert.Equal(block.Clip!.Value.Right, cursor.Rect.Left, 3);
     }
 
     public void Dispose() => compiler.Dispose();

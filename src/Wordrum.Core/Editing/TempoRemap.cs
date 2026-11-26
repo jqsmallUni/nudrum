@@ -62,7 +62,7 @@ public static class TempoRemap
         {
             ScreenWidth = Remap(ruler.ScreenWidth, map),
             LoopWidth = Remap(ruler.LoopWidth, map),
-            Placement = Remap(ruler.Placement, map),
+            Downbeat = Remap(ruler.Downbeat, map),
             VerticalPosition = Remap(ruler.VerticalPosition, map)
         };
 

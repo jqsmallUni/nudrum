@@ -59,10 +59,11 @@ internal static class TestSongs
     /// <summary>One-syllable words.</summary>
     public static Syl[] W(string text, double onset, double beats) => [new Syl(text, onset, beats)];
 
+    /// <param name="placement">Where the downbeat sits as a fraction of the screen (stored as beats: placement × screen).</param>
     public static RulerSettings RulerOf(double screen, double loop, double placement) => new()
     {
         ScreenWidth = ParamTrack<double>.Constant(screen),
         LoopWidth = ParamTrack<double>.Constant(loop),
-        Placement = ParamTrack<double>.Constant(placement)
+        Downbeat = ParamTrack<double>.Constant(placement * screen)
     };
 }

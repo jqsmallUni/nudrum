@@ -10,7 +10,26 @@ public partial class App : Application
     /// <summary>Set by the platform head before the app starts.</summary>
     public static IPlatform? Platform { get; set; }
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        KeepNumberBoxesFilled();
+    }
+
+    /// <summary>
+    /// Clearing a number box (e.g. deleting its text before typing a new value) leaves it with no value, which no setting
+    /// can take ("Could not convert '(null)'"). Every number box goes back to its last value instead.
+    /// </summary>
+    private static void KeepNumberBoxesFilled() =>
+        Avalonia.Controls.NumericUpDown.ValueProperty.Changed.AddClassHandler<Avalonia.Controls.NumericUpDown>((box, e) =>
+        {
+            if (e.NewValue is null && e.OldValue is decimal previous)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    box.Value ??= previous;
+                    Avalonia.Controls.DataValidationErrors.ClearErrors(box);
+                });
+        });
 
     public override void OnFrameworkInitializationCompleted()
     {

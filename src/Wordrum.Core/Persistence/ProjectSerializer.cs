@@ -20,14 +20,15 @@ public sealed class ProjectFormatException(string message, Exception? innerExcep
 /// <summary>Reads and writes <c>project.json</c>. Older schema versions are upgraded on load through <see cref="Migrations"/>.</summary>
 public static class ProjectSerializer
 {
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;
 
     // Key N upgrades the JSON of schema version N to N + 1, so old project files keep opening.
     private static readonly ImmutableDictionary<int, Func<JsonObject, JsonObject>> Migrations =
         ImmutableDictionary<int, Func<JsonObject, JsonObject>>.Empty
             .Add(1, Migration1To2.Upgrade)
             .Add(2, Migration2To3.Upgrade)
-            .Add(3, Migration3To4.Upgrade);
+            .Add(3, Migration3To4.Upgrade)
+            .Add(4, Migration4To5.Upgrade);
 
     public static string Serialize(Project project) =>
         JsonSerializer.Serialize(new ProjectDocument(CurrentSchemaVersion, project), WordrumJsonContext.Default.ProjectDocument);

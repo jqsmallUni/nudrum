@@ -168,4 +168,128 @@ public class DisplayTests
         Assert.Contains("Exported", vm.Workspace.Status);
         Assert.False(export.IsExporting);
     }
+
+    [Fact]
+    public async Task The_selection_sets_rows_and_rhyme_groups()
+    {
+        var (vm, _) = await OpenVerseAsync();
+        Project project = vm.Workspace.Project!;
+        Syllable round = project.Song.Lyrics.Phrases[1].Words[0].Syllables[0];
+        Syllable back = project.Song.Lyrics.Phrases[0].Words[0].Syllables[0];
+        Wordrum.App.Stages.Visualise.VerseSelectionViewModel selected = vm.Selected;
+
+        vm.Selection.Set([round.Id]);
+        Assert.Contains("round", selected.SelectionText);
+        Assert.Contains("chosen automatically", selected.RowSummary);
+
+        selected.RowMode = RowMode.Loop;
+        Assert.Equal(RowMode.Loop, vm.Workspace.Project!.Visualisation.Layout.WordRows[project.Song.Lyrics.Phrases[1].Words[0].Id].Mode);
+
+        selected.PinRow = true;                                   // pins the row it's on now
+        await vm.Display.Idle;
+        Assert.Contains("pinned", selected.RowSummary);
+
+        vm.Selection.Set([round.Id, back.Id]);
+        selected.NewGroupCommand.Execute(null);
+        Assert.Equal(3, vm.Workspace.Project!.Song.Rhymes.Length);
+        Assert.Equal(3, selected.Groups.Count);
+        Assert.Equal("In \"Rhyme 3\".", selected.SelectionRhyme);
+
+        selected.Groups[^1].Colour = "not a colour";              // ignored
+        selected.Groups[^1].Colour = "#123456";
+        Assert.Equal("#123456", vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[^1].Colour);
+
+        selected.RemoveFromGroupsCommand.Execute(null);
+        Assert.Equal(2, vm.Workspace.Project!.Song.Rhymes.Length);
+        Assert.Equal("Not in a rhyme group.", selected.SelectionRhyme);
+    }
+
+    [Fact]
+    public async Task The_songs_row_mode_is_the_default_and_apply_to_all_clears_word_settings()
+    {
+        var (vm, _) = await OpenVerseAsync();
+        Project project = vm.Workspace.Project!;
+        WordId round = project.Song.Lyrics.Phrases[1].Words[0].Id;
+
+        vm.Selection.Set([project.Song.Lyrics.Phrases[1].Words[0].Syllables[0].Id]);
+        vm.Selected.PinRow = true;
+        Assert.Contains("1 word has", vm.DisplaySettings.WordOverridesText);
+
+        vm.DisplaySettings.RowMode = RowMode.Loop;                // the default changes; the pin stays
+        Assert.True(vm.Workspace.Project!.Visualisation.Layout.WordRows.ContainsKey(round));
+        Assert.Equal(RowMode.Loop, vm.Selected.RowMode);          // the selection shows the default it follows
+
+        vm.DisplaySettings.ApplyRowModeToAllCommand.Execute(null);
+        Assert.Empty(vm.Workspace.Project!.Visualisation.Layout.WordRows);
+        Assert.Equal("No words have their own row setting.", vm.DisplaySettings.WordOverridesText);
+        Assert.False(vm.Selected.PinRow);
+    }
+
+    [Fact]
+    public async Task Up_and_down_move_the_selected_words_a_row_and_pin_them()
+    {
+        var (vm, _) = await OpenVerseAsync();
+        // A narrow screen, so the words are on several rows and each is seen on its neighbours too.
+        vm.DisplaySettings.ScreenWidth = 2;
+        vm.DisplaySettings.LoopWidth = 1;
+        await vm.Display.Idle;
+        Project project = vm.Workspace.Project!;
+        Word round = project.Song.Lyrics.Phrases[1].Words[0];
+        var selected = vm.Selected;
+        vm.Selection.Set([round.Syllables[0].Id]);
+        Assert.True(selected.IsSimple);
+
+        int RowOf() => vm.Display.Scene.Rows[vm.Display.Scene.Runs.First(r => r.Word == round.Id && r.IsPrimary).Row].Frame.K;
+        int before = RowOf();
+
+        Assert.True(selected.MoveByKey(+1));                     // the Down arrow
+        await vm.Display.Idle;
+        Assert.Equal(before + 1, vm.Workspace.Project!.Visualisation.Layout.WordRows[round.Id].RowChoice);
+        Assert.Equal(before + 1, RowOf());
+        Assert.True(selected.PinRow);
+
+        selected.MoveUpCommand.Execute(null);
+        await vm.Display.Idle;
+        Assert.Equal(before, RowOf());
+
+        // Keep going up until there's no row above that shows the word; then it stays and says why.
+        for (int i = 0; i < 20 && selected.MoveMessage == ""; i++)
+        {
+            selected.MoveUpCommand.Execute(null);
+            await vm.Display.Idle;
+        }
+        Assert.StartsWith("Can't move up", selected.MoveMessage);
+        int top = RowOf();
+        selected.MoveUpCommand.Execute(null);
+        await vm.Display.Idle;
+        Assert.Equal(top, RowOf());
+
+        selected.RowMode = RowMode.Loop;                          // no Up/Down for loop words
+        Assert.False(selected.IsSimple);
+        Assert.False(selected.MoveByKey(-1));
+    }
+
+    [Fact]
+    public async Task Dragging_on_the_colour_wheel_saves_one_undoable_change()
+    {
+        var (vm, _) = await OpenVerseAsync();
+        var group = vm.Selected.Groups[0];
+        string before = vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[0].Colour;
+
+        group.PickerColour = Avalonia.Media.Color.Parse("#102030");   // a drag sends many colours…
+        group.PickerColour = Avalonia.Media.Color.Parse("#405060");
+        group.PickerColour = Avalonia.Media.Color.Parse("#708090");
+        Assert.Equal(before, vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[0].Colour); // nothing saved mid-drag
+        group.CommitColour();                                         // …saved once it stops
+
+        Assert.Equal("#708090", vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[0].Colour);
+        vm.Workspace.Undo();
+        Assert.Equal(before, vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[0].Colour);
+    }
+
+    [Fact]
+    public void New_projects_type_their_syllables_in()
+    {
+        Assert.Equal(TransitionKind.Typewriter, new LyricDisplay().Transition);
+    }
 }

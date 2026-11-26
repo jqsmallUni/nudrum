@@ -96,6 +96,10 @@ public partial class MainView : UserControl, IWorkspaceUi
                 viewModel.Workspace.Transport.TogglePlay();
                 e.Handled = true;
                 break;
+            // On the display pages, the arrow keys move the selected words up or down a row (like the Up/Down buttons).
+            case Key.Up or Key.Down when viewModel.CurrentPageViewModel is VisualisePage && !IsInList():
+                e.Handled = viewModel.Selected.MoveByKey(e.Key == Key.Up ? -1 : +1);
+                break;
             case Key.T when viewModel.CurrentPage == AppPage.BeatMap:
                 viewModel.BeatGrid.Tap();
                 e.Handled = true;
@@ -108,6 +112,11 @@ public partial class MainView : UserControl, IWorkspaceUi
         if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None && !IsTyping())
             e.Handled = true;
     }
+
+    /// <summary>True when a list, drop-down or number box has focus, so its own arrow keys win.</summary>
+    private bool IsInList() => TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Avalonia.Visual focused
+        && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Avalonia.Controls.Primitives.SelectingItemsControl>(focused, includeSelf: true) is not null
+        || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is NumericUpDown or Slider;
 
     private bool IsTyping() => TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox;
 }

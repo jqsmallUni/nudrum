@@ -57,7 +57,7 @@ public static class FramePainter
             foreach (GlyphItem glyph in frame.Glyphs)
             {
                 paint.Color = glyph.Colour.WithAlpha((byte)(glyph.Colour.Alpha * glyph.Alpha));
-                bool transformed = glyph.Clip is not null || glyph.Scale != 1;
+                bool transformed = glyph.Clip is not null || glyph.Scale != 1 || glyph.ScaleX != 1;
                 if (transformed)
                 {
                     canvas.Save();
@@ -65,10 +65,18 @@ public static class FramePainter
                         canvas.ClipRect(clip);
                     if (glyph.Scale != 1)
                         canvas.Scale(glyph.Scale, glyph.Scale, glyph.Pivot.X, glyph.Pivot.Y);
+                    if (glyph.ScaleX != 1)
+                        canvas.Scale(glyph.ScaleX, 1, glyph.X, glyph.Y);
                 }
                 canvas.DrawText(glyph.Blob, glyph.X, glyph.Y, paint);
                 if (transformed)
                     canvas.Restore();
+            }
+
+            foreach (BandItem overlay in frame.Overlays)
+            {
+                paint.Color = overlay.Colour.WithAlpha((byte)(overlay.Colour.Alpha * overlay.Alpha));
+                canvas.DrawRect(overlay.Rect, paint);
             }
         }
         finally

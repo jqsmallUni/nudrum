@@ -58,11 +58,11 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
         set => SetRuler(r => r with { LoopWidth = ParamTrack<double>.Constant((double)value) }, "Set loop width");
     }
 
-    /// <summary>Where the row's first downbeat sits across the screen, in percent.</summary>
-    public decimal PlacementPercent
+    /// <summary>Beat-widths from the left edge of the screen to each row's first downbeat.</summary>
+    public decimal DownbeatBeats
     {
-        get => Percent(Ruler.Placement.StepValueAt(Tick.Zero, RulerSettings.DefaultPlacement));
-        set => SetRuler(r => r with { Placement = ParamTrack<double>.Constant((double)value / 100) }, "Set placement");
+        get => Math.Round((decimal)Ruler.Downbeat.StepValueAt(Tick.Zero, RulerSettings.DefaultDownbeat), 3);
+        set => SetRuler(r => r with { Downbeat = ParamTrack<double>.Constant((double)value) }, "Set downbeat");
     }
 
     /// <summary>Where the active row sits down the screen, in percent.</summary>
@@ -110,6 +110,33 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
         get => Percent(Display.RowSpacing);
         set => SetDisplay(d => d with { RowSpacing = (double)value / 100 }, "Set row spacing");
     }
+
+    public RowMode[] RowModes { get; } = Enum.GetValues<RowMode>();
+
+    /// <summary>The row mode of every word without its own setting.</summary>
+    public RowMode RowMode
+    {
+        get => Display.RowMode;
+        set
+        {
+            if (value != Display.RowMode)
+                SetDisplay(d => d with { RowMode = value }, value == RowMode.Loop ? "Words on every row" : "Words on one row");
+        }
+    }
+
+    /// <summary>How many words have their own row mode or pinned row.</summary>
+    public int WordOverrides => Vis.Layout.WordRows.Count;
+
+    public string WordOverridesText => WordOverrides switch
+    {
+        0 => "No words have their own row setting.",
+        1 => "1 word has its own row mode or pinned row.",
+        _ => $"{WordOverrides} words have their own row mode or pinned row."
+    };
+
+    /// <summary>Applies the row mode to every word, clearing words' own row modes and pinned rows.</summary>
+    [RelayCommand]
+    private void ApplyRowModeToAll() => workspace.Execute(VerseCommands.SetRowModeForAll(RowMode));
 
     public decimal HistoryRows
     {

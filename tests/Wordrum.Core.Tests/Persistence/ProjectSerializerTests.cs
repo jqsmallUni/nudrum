@@ -186,4 +186,30 @@ public class ProjectSerializerTests
 
         Assert.Equal(TransitionSpan.LeadIn, project.Visualisation.Look.LyricDisplay.TransitionSpan);
     }
+
+    [Fact]
+    public void Schema_4_placement_becomes_a_downbeat_in_beats()
+    {
+        // Schema 4 stored placement as a fraction of the screen width; the screen is 4 beats, then 10 from beat 10.
+        var ruler = new RulerSettings
+        {
+            ScreenWidth = new ParamTrack<double> { Keys = [new Keyframe<double>(Tick.Zero, 4), new Keyframe<double>(Tick.FromBeats(10), 10)] },
+            Downbeat = new ParamTrack<double> { Keys = [new Keyframe<double>(Tick.Zero, 0.25), new Keyframe<double>(Tick.FromBeats(12), 0.5)] }
+        };
+        string json = ProjectSerializer.Serialize(Project.CreateNew("A") with
+        {
+            Visualisation = new Visualisation { Layout = new VisualLayout { Ruler = ruler } }
+        });
+        json = json.Replace($"\"schemaVersion\": {ProjectSerializer.CurrentSchemaVersion}", "\"schemaVersion\": 4")
+                   .Replace("\"downbeat\":", "\"placement\":");
+        Assert.Contains("\"placement\"", json);
+
+        Project project = ProjectSerializer.Deserialize(json);
+
+        ParamTrack<double> downbeat = project.Visualisation.Layout.Ruler.Downbeat;
+        Assert.Equal(2, downbeat.Keys.Length);
+        Assert.Equal(1, downbeat.Keys[0].Value, 6);     // 0.25 × 4 beats
+        Assert.Equal(5, downbeat.Keys[1].Value, 6);     // 0.5 × 10 beats
+        Assert.Equal(Tick.FromBeats(12), downbeat.Keys[1].At);
+    }
 }

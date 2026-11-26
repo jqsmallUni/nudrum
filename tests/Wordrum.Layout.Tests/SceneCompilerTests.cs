@@ -120,6 +120,75 @@ public class SceneCompilerTests : IDisposable
     }
 
     [Fact]
+    public void The_songs_row_mode_applies_to_words_without_their_own()
+    {
+        Project project = PlanExample();
+        WordId back = project.Song.Lyrics.Phrases[0].Words[0].Id;
+        project = project with
+        {
+            Visualisation = project.Visualisation with
+            {
+                Look = project.Visualisation.Look with { LyricDisplay = project.Visualisation.Look.LyricDisplay with { RowMode = RowMode.Loop } },
+                Layout = project.Visualisation.Layout with
+                {
+                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(back, new WordRow { Mode = RowMode.Simple })
+                }
+            }
+        };
+
+        CompiledScene scene = compiler.Compile(project);
+
+        Assert.Single(scene.Runs, r => r.Word == back);                               // its own Simple wins
+        WordId on = project.Song.Lyrics.Phrases[0].Words[1].Id;
+        Assert.Equal(2, scene.Runs.Count(r => r.Word == on));                         // the rest loop: rows 0 and 1
+    }
+
+    [Fact]
+    public void Loop_words_also_show_on_rows_where_they_are_partly_off_screen()
+    {
+        Project project = Build([[W("edge", 7.5, 1)]], RulerOf(8, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
+        WordId edge = project.Song.Lyrics.Phrases[0].Words[0].Id;
+        project = project with
+        {
+            Visualisation = project.Visualisation with
+            {
+                Layout = project.Visualisation.Layout with
+                {
+                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(edge, new WordRow { Mode = RowMode.Loop })
+                }
+            }
+        };
+
+        CompiledScene scene = compiler.Compile(project);
+
+        // 7.5–8.44 fits whole on row 1 ([4, 12)) and is cut off on row 0 ([0, 8)) and row 2 ([8, 16)).
+        Assert.Equal([0, 1, 2], scene.Runs.Select(r => r.Row));
+        Assert.Equal([false, true, false], scene.Runs.Select(r => r.IsPrimary));
+    }
+
+    [Fact]
+    public void A_row_can_be_pinned_where_the_word_is_partly_off_screen()
+    {
+        Project project = Build([[W("edge", 7.5, 1)]], RulerOf(8, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
+        WordId edge = project.Song.Lyrics.Phrases[0].Words[0].Id;
+        project = project with
+        {
+            Visualisation = project.Visualisation with
+            {
+                Layout = project.Visualisation.Layout with
+                {
+                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(edge, new WordRow { RowChoice = 0 })
+                }
+            }
+        };
+
+        CompiledScene scene = compiler.Compile(project);
+
+        Assert.Equal(0, Assert.Single(scene.Runs).Row);
+        Assert.Empty(scene.Issues);
+    }
+
+    [Fact]
     public void Rows_become_active_in_order_and_scroll_to_them()
     {
         CompiledScene scene = compiler.Compile(PlanExample());

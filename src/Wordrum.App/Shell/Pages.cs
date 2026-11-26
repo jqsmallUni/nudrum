@@ -47,7 +47,8 @@ public sealed record VisualisePage(
     BeatGridViewModel Timeline,
     DisplayEngine Display,
     DisplaySettingsViewModel Settings,
-    ExportViewModel Export)
+    ExportViewModel Export,
+    VerseSelectionViewModel Selected)
 {
     public bool IsExport => Mode == VisualiseMode.Export;
     public bool IsLyrics => Mode == VisualiseMode.Lyrics;

@@ -26,6 +26,9 @@ public sealed class FrameDescription
     public List<RulerLine> RulerLines { get; } = [];
     public List<BandItem> Bands { get; } = [];
     public List<GlyphItem> Glyphs { get; } = [];
+
+    /// <summary>Shapes drawn over the text, such as a typewriter's cursor.</summary>
+    public List<BandItem> Overlays { get; } = [];
     public List<HitRegion> Hits { get; } = [];
 }
 
@@ -48,6 +51,7 @@ public readonly record struct GlyphItem(
     float Alpha,
     float Scale,
     SKPoint Pivot,
-    SKRect? Clip);
+    SKRect? Clip,
+    float ScaleX = 1);
 
 public readonly record struct HitRegion(SyllableId Syllable, SKRect Rect);

@@ -31,6 +31,9 @@ public readonly record struct RowFrame(int K, double OriginBeat, double ScreenWi
 
     /// <summary>True when the span <c>[start, end)</c> fits on this row entirely.</summary>
     public bool Fits(double start, double end) => start >= VisibleStart - Epsilon && end <= VisibleEnd + Epsilon;
+
+    /// <summary>True when any part of the span <c>[start, end)</c> is on screen on this row.</summary>
+    public bool Shows(double start, double end) => start < VisibleEnd - Epsilon && end > VisibleStart + Epsilon;
 }
 
 /// <summary>Builds the row grid from the ruler tracks and finds which rows a word can sit on.</summary>
@@ -52,7 +55,8 @@ public static class RulerGeometry
             Tick at = Tick.FromBeats(origin);
             double screen = Math.Max(MinimumWidth, ruler.ScreenWidth.StepValueAt(at, RulerSettings.DefaultScreenWidth));
             double loop = Math.Max(MinimumWidth, ruler.LoopWidth.StepValueAt(at, RulerSettings.DefaultLoopWidth));
-            double placement = Math.Clamp(ruler.Placement.StepValueAt(at, RulerSettings.DefaultPlacement), 0, 1);
+            // The downbeat is in beat-widths from the left edge; as a fraction of the width it is downbeat / S.
+            double placement = Math.Clamp(ruler.Downbeat.StepValueAt(at, RulerSettings.DefaultDownbeat) / screen, 0, 1);
             rows.Add(new RowFrame(rows.Count, origin, screen, loop, placement));
             origin += loop;
         }
@@ -70,6 +74,29 @@ public static class RulerGeometry
         for (int k = 0; k < rows.Count; k++)
         {
             if (rows[k].Fits(start, end))
+            {
+                if (first < 0)
+                    first = k;
+                last = k;
+            }
+            else if (first >= 0)
+            {
+                break;
+            }
+        }
+        return first < 0 ? null : (first, last);
+    }
+
+    /// <summary>
+    /// The rows a span is at least partly visible on (cut off at the screen's edge), as a range of row indexes, or null.
+    /// A loop-mode word is drawn on all of them; a pinned row may be any of them.
+    /// </summary>
+    public static (int First, int Last)? VisibleRows(IReadOnlyList<RowFrame> rows, double start, double end)
+    {
+        int first = -1, last = -1;
+        for (int k = 0; k < rows.Count; k++)
+        {
+            if (rows[k].Shows(start, end))
             {
                 if (first < 0)
                     first = k;

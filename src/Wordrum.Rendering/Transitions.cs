@@ -14,7 +14,13 @@ public struct SyllableVisual
     /// <summary>The visible part of the syllable from the left, 0..1. Below 1 the text is clipped (a wipe).</summary>
     public float Reveal;
 
-    public static SyllableVisual Shown => new() { Alpha = 1, Scale = 1, Reveal = 1 };
+    /// <summary>Horizontal scale about the syllable's left edge (stretch).</summary>
+    public float WidthScale;
+
+    /// <summary>For a typewriter: how much of the syllable's letters are typed, 0..1; null otherwise.</summary>
+    public float? Typed;
+
+    public static SyllableVisual Shown => new() { Alpha = 1, Scale = 1, Reveal = 1, WidthScale = 1 };
 }
 
 /// <summary>A syllable's entrance. <paramref name="progress"/> runs 0 → 1 across the span (Docs/PLAN.md §6.6).</summary>
@@ -55,7 +61,25 @@ public static class Transitions
         }
     }
 
+    private sealed class Stretch : ITransition
+    {
+        private const float StartWidth = 0.15f;
+
+        public void Apply(ref SyllableVisual visual, float progress)
+        {
+            float eased = 1 - (1 - progress) * (1 - progress); // ease out
+            visual.WidthScale = StartWidth + (1 - StartWidth) * eased;
+        }
+    }
+
+    private sealed class Typewriter : ITransition
+    {
+        public void Apply(ref SyllableVisual visual, float progress) => visual.Typed = progress;
+    }
+
     private static readonly ITransition CutInstance = new Cut();
+    private static readonly ITransition StretchInstance = new Stretch();
+    private static readonly ITransition TypewriterInstance = new Typewriter();
     private static readonly ITransition FadeInstance = new Fade();
     private static readonly ITransition WipeInstance = new Wipe();
     private static readonly ITransition PopInstance = new Pop();
@@ -65,6 +89,8 @@ public static class Transitions
         TransitionKind.Fade => FadeInstance,
         TransitionKind.Wipe => WipeInstance,
         TransitionKind.Pop => PopInstance,
+        TransitionKind.Stretch => StretchInstance,
+        TransitionKind.Typewriter => TypewriterInstance,
         _ => CutInstance
     };
 

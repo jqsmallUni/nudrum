@@ -74,10 +74,31 @@ public static class FrameEvaluator
                     clip = new SKRect(left - 1, baseline - spacing * 2, right, baseline + spacing);
                 }
 
+                // Typewriter: reveal whole letters, with a cursor block over the one being typed.
+                if (visual.Typed is { } typed && run.Text.Positions.Length > 0)
+                {
+                    SKPoint[] positions = run.Text.Positions;
+                    int count = positions.Length;
+                    float typedLetters = typed * count;
+                    int shown = Math.Min(count, (int)Math.Floor(typedLetters));
+                    float edge = shown < count ? x + positions[shown].X : right;
+                    clip = new SKRect(x + Math.Min(0, ink.Left) - 1, baseline - spacing * 2, edge, baseline + spacing);
+                    right = edge;
+                    if (shown < count)
+                    {
+                        float next = shown + 1 < count ? x + positions[shown + 1].X : x + run.Text.AdvanceWidth;
+                        SKColor cursor = CursorColour(scene, row, r, run.Fill);
+                        frame.Overlays.Add(new BandItem(new SKRect(edge, baseline + ink.Top, Math.Max(edge + 2, next), baseline + Math.Max(ink.Bottom, 2)), cursor, alpha * 0.85f));
+                    }
+                }
+
                 var pivot = new SKPoint(x + run.Text.AdvanceWidth / 2, baseline);
-                frame.Glyphs.Add(new GlyphItem(run.Syllable, blob, x, baseline, run.Fill, alpha, visual.Scale, pivot, clip));
-                frame.Hits.Add(new HitRegion(run.Syllable, Scale(new SKRect(x + ink.Left, baseline + ink.Top, x + ink.Right, baseline + ink.Bottom), visual.Scale, pivot)));
-                runVisuals[r] = (alpha, visual.Reveal < 1 ? right : float.PositiveInfinity);
+                frame.Glyphs.Add(new GlyphItem(run.Syllable, blob, x, baseline, run.Fill, alpha, visual.Scale, pivot, clip, visual.WidthScale));
+                SKRect hit = new(x + ink.Left, baseline + ink.Top, x + ink.Left + (ink.Right - ink.Left) * visual.WidthScale, baseline + ink.Bottom);
+                frame.Hits.Add(new HitRegion(run.Syllable, Scale(hit, visual.Scale, pivot)));
+                if (visual.WidthScale < 1)
+                    right = x + (right - x) * visual.WidthScale;
+                runVisuals[r] = (alpha, visual.Reveal < 1 || visual.Typed is not null || visual.WidthScale < 1 ? right : float.PositiveInfinity);
             }
 
             foreach (int b in row.Bands)
@@ -97,6 +118,17 @@ public static class FrameEvaluator
     }
 
     private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+
+    /// <summary>The typewriter cursor takes the syllable's rhyme colour, or its text colour.</summary>
+    private static SKColor CursorColour(CompiledScene scene, CompiledRow row, int run, SKColor fill)
+    {
+        foreach (int b in row.Bands)
+        {
+            if (scene.Bands[b].Run == run)
+                return scene.Bands[b].Colour;
+        }
+        return fill;
+    }
 
     private static SKRect Scale(SKRect rect, float scale, SKPoint pivot) => scale == 1
         ? rect

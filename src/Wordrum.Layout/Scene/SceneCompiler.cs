@@ -138,18 +138,24 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
             {
                 double start = word.Syllables[0].Onset.Beats;
                 double end = Math.Max(start, word.Syllables[^1].End.Beats - wordGap);
+                // Rows the whole word fits on (preferred for the automatic choice), and rows it is at least partly on
+                // (where a loop word is drawn, cut off at the edge, and where a pin may put it).
                 (int First, int Last)? candidates = RulerGeometry.CandidateRows(frames, start, end);
+                (int First, int Last)? visible = RulerGeometry.VisibleRows(frames, start, end);
                 WordRow? setting = vis.Layout.WordRows.GetValueOrDefault(word.Id);
 
                 int chosen;
-                if (candidates is not { } range)
-                {
-                    chosen = Math.Max(RulerGeometry.RowAt(frames, start), Math.Max(previousRow, 0));
-                    issues.Add(new LayoutIssue($"\"{word.Text}\" doesn't fit on any row; widen the screen or move the placement.", word.Id, section.Id));
-                }
-                else if (setting?.RowChoice is int pinned && pinned >= range.First && pinned <= range.Last)
+                if (setting?.RowChoice is int pinned && visible is { } shown && pinned >= shown.First && pinned <= shown.Last)
                 {
                     chosen = pinned;
+                }
+                else if (candidates is not { } range)
+                {
+                    int at = Math.Max(RulerGeometry.RowAt(frames, start), Math.Max(previousRow, 0));
+                    chosen = visible is { } partly ? Math.Clamp(at, partly.First, partly.Last) : at;
+                    issues.Add(new LayoutIssue(visible is null
+                        ? $"\"{word.Text}\" doesn't fit on any row; widen the screen or move the placement."
+                        : $"\"{word.Text}\" is partly off screen on every row; widen the screen or move the placement.", word.Id, section.Id));
                 }
                 else
                 {
@@ -161,7 +167,7 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
                 previousPhrase = phrase;
                 previousEndsLine = word.Punctuation.AsSpan().IndexOfAny(LineEndingPunctuation) >= 0;
 
-                IEnumerable<int> copies = setting?.Mode == RowMode.Loop && candidates is { } loop
+                IEnumerable<int> copies = (setting?.Mode ?? display.RowMode) == RowMode.Loop && visible is { } loop
                     ? Enumerable.Range(loop.First, loop.Last - loop.First + 1)
                     : [chosen];
                 foreach (int k in copies)

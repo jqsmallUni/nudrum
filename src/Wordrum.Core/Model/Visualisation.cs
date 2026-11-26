@@ -31,13 +31,13 @@ public sealed record CanvasSettings
 
 /// <summary>
 /// See Docs/PLAN.md §5.2. Only the user sets <see cref="ScreenWidth"/> and <see cref="LoopWidth"/>; the program
-/// chooses <see cref="Placement"/> wherever the user hasn't keyed it.
+/// chooses <see cref="Downbeat"/> wherever the user hasn't keyed it.
 /// </summary>
 public sealed record RulerSettings
 {
     public const double DefaultScreenWidth = 5;
     public const double DefaultLoopWidth = 4;
-    public const double DefaultPlacement = 0.125;
+    public const double DefaultDownbeat = 0.625;
     public const double DefaultVerticalPosition = 0.67;
 
     /// <summary>Beats across the screen width (S).</summary>
@@ -46,8 +46,11 @@ public sealed record RulerSettings
     /// <summary>How many beats earlier each row above is (L).</summary>
     public ParamTrack<double> LoopWidth { get; init; } = ParamTrack<double>.Constant(DefaultLoopWidth);
 
-    /// <summary>Screen x of a row's origin downbeat, as a fraction of the width.</summary>
-    public ParamTrack<double> Placement { get; init; } = ParamTrack<double>.Constant(DefaultPlacement);
+    /// <summary>
+    /// Where each row's loop starts: the beat-widths from the left edge of the screen to the row's first downbeat.
+    /// Kept in beats, so changing <see cref="ScreenWidth"/> doesn't move it.
+    /// </summary>
+    public ParamTrack<double> Downbeat { get; init; } = ParamTrack<double>.Constant(DefaultDownbeat);
 
     /// <summary>Where the ruler sits, as a fraction of the height.</summary>
     public ParamTrack<double> VerticalPosition { get; init; } = ParamTrack<double>.Constant(DefaultVerticalPosition);
@@ -64,7 +67,8 @@ public enum RowMode
 
 public sealed record WordRow
 {
-    public RowMode Mode { get; init; }
+    /// <summary>This word's own row mode; null follows <see cref="LyricDisplay.RowMode"/>.</summary>
+    public RowMode? Mode { get; init; }
 
     /// <summary>A pinned row. Null lets the row assigner choose.</summary>
     public int? RowChoice { get; init; }
@@ -87,7 +91,13 @@ public enum TransitionKind
     Wipe,
 
     /// <summary>Grows from small to full size with a slight overshoot.</summary>
-    Pop
+    Pop,
+
+    /// <summary>Starts narrow and widens to its full width, its left edge fixed (best over the syllable's duration).</summary>
+    Stretch,
+
+    /// <summary>Letters appear one at a time, a cursor block over the letter being typed.</summary>
+    Typewriter
 }
 
 /// <summary>The time a transition runs over.</summary>
@@ -106,7 +116,7 @@ public enum TransitionSpan
 /// </summary>
 public sealed record LyricDisplay
 {
-    public TransitionKind Transition { get; init; } = TransitionKind.Pop;
+    public TransitionKind Transition { get; init; } = TransitionKind.Typewriter;
     public TransitionSpan TransitionSpan { get; init; } = TransitionSpan.LeadIn;
 
     /// <summary>Distance between rows, as a fraction of the canvas height.</summary>
@@ -120,6 +130,9 @@ public sealed record LyricDisplay
 
     /// <summary>How long the display takes to scroll to the next row, in beats.</summary>
     public double ScrollEaseBeats { get; init; } = 1;
+
+    /// <summary>The row mode of every word that doesn't set its own (<see cref="WordRow.Mode"/>).</summary>
+    public RowMode RowMode { get; init; } = RowMode.Simple;
 
     /// <summary>Used for syllables whose own lead-in isn't set, in beats.</summary>
     public double DefaultLeadInBeats { get; init; } = 0.2;
