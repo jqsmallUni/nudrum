@@ -7,6 +7,20 @@ namespace Wordrum.Layout.Tests;
 public class RulerGeometryTests
 {
     [Fact]
+    public void The_downbeat_stays_between_the_screen_edges()
+    {
+        var ruler = new RulerSettings
+        {
+            ScreenWidth = ParamTrack<double>.Constant(5),
+            LoopWidth = ParamTrack<double>.Constant(4),
+            Downbeat = ParamTrack<double>.Constant(2)
+        };
+        Assert.Equal(2.0 / 5, RulerGeometry.BuildRows(ruler, 0, 4)[0].Placement, 9);
+        Assert.Equal(1, RulerGeometry.BuildRows(ruler with { Downbeat = ParamTrack<double>.Constant(7) }, 0, 4)[0].Placement, 9);
+        Assert.Equal(0, RulerGeometry.BuildRows(ruler with { Downbeat = ParamTrack<double>.Constant(-1) }, 0, 4)[0].Placement, 9);
+    }
+
+    [Fact]
     public void Rows_step_by_the_loop_width_until_the_end()
     {
         var rows = RulerGeometry.BuildRows(TestSongs.RulerOf(8, 4, 0.25), startBeat: 4, endBeat: 16);

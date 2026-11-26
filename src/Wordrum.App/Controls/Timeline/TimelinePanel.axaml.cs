@@ -25,6 +25,10 @@ public partial class TimelinePanel : UserControl
     public static readonly StyledProperty<bool> ShowSyllableLaneProperty =
         AvaloniaProperty.Register<TimelinePanel, bool>(nameof(ShowSyllableLane));
 
+    /// <summary>Whether the ruler keyframe lane is shown (on the display pages).</summary>
+    public static readonly StyledProperty<bool> ShowKeyframeLaneProperty =
+        AvaloniaProperty.Register<TimelinePanel, bool>(nameof(ShowKeyframeLane));
+
     private Transport? transport;
 
     public TimelinePanel()
@@ -39,10 +43,16 @@ public partial class TimelinePanel : UserControl
         set => SetValue(ShowSyllableLaneProperty, value);
     }
 
+    public bool ShowKeyframeLane
+    {
+        get => GetValue(ShowKeyframeLaneProperty);
+        set => SetValue(ShowKeyframeLaneProperty, value);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == ShowSyllableLaneProperty)
+        if (change.Property == ShowSyllableLaneProperty || change.Property == ShowKeyframeLaneProperty)
             BuildLanes();
     }
 
@@ -50,6 +60,8 @@ public partial class TimelinePanel : UserControl
     {
         Timeline.Lanes.Clear();
         Timeline.Lanes.AddRange([new RulerLane(), new SectionLane(), new BeatMarkerLane()]);
+        if (ShowKeyframeLane)
+            Timeline.Lanes.Add(new KeyframeLane());
         if (ShowSyllableLane)
             Timeline.Lanes.Add(new SyllableLane());
         Timeline.Lanes.AddRange([new WaveformLane(), WaveformLane.ForStem(StemKind.Vocals), WaveformLane.ForStem(StemKind.Drums)]);

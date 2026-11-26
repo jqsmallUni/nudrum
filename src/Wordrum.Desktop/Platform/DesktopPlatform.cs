@@ -34,6 +34,8 @@ public sealed class DesktopPlatform(string? startupProjectPath) : IPlatform
 
     public IAudioOutput CreateAudioOutput() => new WasapiAudioOutput();
 
+    public Wordrum.App.Controls.IScreenColourPicker? ScreenColourPicker { get; } = new ScreenColourPicker();
+
     public IExportPlatform Export { get; } = new DesktopExport(new FfmpegLocator());
 
     public ISharedWordList SharedWordList { get; } = new FileSharedWordList();

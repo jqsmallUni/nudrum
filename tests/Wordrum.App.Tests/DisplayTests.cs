@@ -1,6 +1,8 @@
 using Avalonia.Platform.Storage;
 using Wordrum.App.Workspace;
+using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
+using Wordrum.Core.Time;
 using Wordrum.Core.Persistence;
 using Wordrum.Layout.Scene;
 using Wordrum.Rendering;
@@ -270,21 +272,35 @@ public class DisplayTests
     }
 
     [Fact]
-    public async Task Dragging_on_the_colour_wheel_saves_one_undoable_change()
+    public async Task Ruler_values_follow_the_playhead_and_keys_change_them_from_a_bar()
     {
         var (vm, _) = await OpenVerseAsync();
-        var group = vm.Selected.Groups[0];
-        string before = vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[0].Colour;
+        var settings = vm.DisplaySettings;
+        TempoMap map = vm.Workspace.Project!.Song.TempoMap;
 
-        group.PickerColour = Avalonia.Media.Color.Parse("#102030");   // a drag sends many colours…
-        group.PickerColour = Avalonia.Media.Color.Parse("#405060");
-        group.PickerColour = Avalonia.Media.Color.Parse("#708090");
-        Assert.Equal(before, vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[0].Colour); // nothing saved mid-drag
-        group.CommitColour();                                         // …saved once it stops
+        vm.Workspace.Transport.Seek(map.SecondsAt(Tick.FromBeats(map.FirstBeatOfBar(2)) + new Tick(100)));
+        Tick bar2 = Tick.FromBeats(map.FirstBeatOfBar(2));
+        Assert.Equal(bar2, settings.KeyTick);
+        Assert.False(settings.ScreenWidthKeyed);
 
-        Assert.Equal("#708090", vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[0].Colour);
-        vm.Workspace.Undo();
-        Assert.Equal(before, vm.Workspace.Project!.Visualisation.Look.Typography.RhymeStyles[0].Colour);
+        settings.ToggleKeyCommand.Execute("ScreenWidth");
+        Assert.True(settings.ScreenWidthKeyed);
+        settings.ScreenWidth = 7;                                  // from bar 2 on
+        Assert.Equal(RulerSettings.DefaultScreenWidth, KeyframeCommands.ValueAt(vm.Workspace.Project!.Visualisation.Layout.Ruler, RulerParam.ScreenWidth, Tick.Zero));
+        Assert.Equal(7, KeyframeCommands.ValueAt(vm.Workspace.Project!.Visualisation.Layout.Ruler, RulerParam.ScreenWidth, bar2));
+
+        vm.Workspace.Transport.Seek(0);                            // back at bar 1: the starting value, no key here
+        Assert.Equal((decimal)RulerSettings.DefaultScreenWidth, settings.ScreenWidth);
+        Assert.False(settings.ScreenWidthKeyed);
+        Assert.Contains("1 key", settings.KeyBarText);
+
+        await vm.Display.Idle;
+        var rows = vm.Display.Scene.Rows;
+        Assert.Contains(rows, r => r.Frame.ScreenWidth == 7);     // rows from bar 2 use the new width
+
+        vm.Workspace.Transport.Seek(map.SecondsAt(bar2));
+        settings.ToggleKeyCommand.Execute("ScreenWidth");         // removes the key
+        Assert.Single(vm.Workspace.Project!.Visualisation.Layout.Ruler.ScreenWidth.Keys);
     }
 
     [Fact]

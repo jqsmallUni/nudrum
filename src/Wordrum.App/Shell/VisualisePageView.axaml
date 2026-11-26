@@ -7,6 +7,26 @@
              x:Class="Wordrum.App.Shell.VisualisePageView"
              x:DataType="shell:VisualisePage"
              x:CompileBindings="True">
+  <shell:InspectorPage.Styles>
+    <Style Selector="ToggleButton.key">
+      <Setter Property="Content" Value="◇" />
+      <Setter Property="Width" Value="28" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="ToolTip.Tip" Value="Add a key at the playhead's bar, so this value can change from there (click again to remove it)" />
+    </Style>
+    <Style Selector="ToggleButton.key:checked">
+      <Setter Property="Content" Value="◆" />
+      <Setter Property="Foreground" Value="#F2B84B" />
+    </Style>
+    <Style Selector="ToggleButton.key:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2A2418" />
+      <Setter Property="Foreground" Value="#F2B84B" />
+      <Setter Property="BorderBrush" Value="#6B5521" />
+    </Style>
+  </shell:InspectorPage.Styles>
   <!-- Visualise page: the verse display above the timeline, the mode's inspector on the right. -->
   <Grid x:Name="PageGrid" ColumnDefinitions="*,8,300">
     <!-- Drag the bar above the timeline to resize it; the height carries across pages. -->
@@ -23,7 +43,7 @@
       </Border>
       <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="Transparent" Cursor="SizeNorthSouth"
                     ToolTip.Tip="Drag to resize the timeline" />
-      <timeline:TimelinePanel Grid.Row="2" DataContext="{Binding Timeline}" />
+      <timeline:TimelinePanel Grid.Row="2" DataContext="{Binding Timeline}" ShowKeyframeLane="True" />
     </Grid>
 
     <GridSplitter Grid.Column="1" />
@@ -79,19 +99,15 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="visualise:RhymeGroupItem">
                   <Border BorderBrush="#2A2A2A" BorderThickness="0,0,0,1" Padding="0,6">
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="6">
-                      <ColorPicker Color="{Binding PickerColour}" Width="52" Height="26" MinWidth="0" MinHeight="0"
-                                   ColorSpectrumShape="Ring" IsAlphaEnabled="False" IsAlphaVisible="False"
-                                   ToolTip.Tip="Pick the highlight colour on the wheel" VerticalAlignment="Center" />
-                      <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MinHeight="26" Padding="6,2" />
-                      <CheckBox Grid.Column="2" IsChecked="{Binding Visible}" ToolTip.Tip="Show this rhyme's highlight" MinWidth="0" />
-                      <Button Grid.Column="3" Classes="icon" Content="✕" Command="{Binding DeleteCommand}" ToolTip.Tip="Delete this rhyme group" />
-                      <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Colour, UpdateSourceTrigger=LostFocus}" MinHeight="26" Padding="6,2"
-                               ToolTip.Tip="Or type a hex colour, e.g. #E07A5F" />
-                      <ComboBox Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" ItemsSource="{x:Static visualise:RhymeGroupItem.HighlightModes}"
+                    <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="6">
+                      <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MinHeight="26" Padding="6,2" />
+                      <CheckBox Grid.Column="1" IsChecked="{Binding Visible}" ToolTip.Tip="Show this rhyme's highlight" MinWidth="0" />
+                      <Button Grid.Column="2" Classes="icon" Content="✕" Command="{Binding DeleteCommand}" ToolTip.Tip="Delete this rhyme group" />
+                      <controls:ColourField Grid.Row="1" Value="{Binding Colour}" />
+                      <ComboBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" ItemsSource="{x:Static visualise:RhymeGroupItem.HighlightModes}" Width="104"
                                 SelectedItem="{Binding Mode}" MinWidth="0" HorizontalAlignment="Stretch" ToolTip.Tip="Text: one band per row. Descenders: down to the letters' tails. Individual: around each syllable." />
-                      <TextBlock Grid.Row="2" Grid.Column="1" Classes="caption" Text="{Binding Summary}" VerticalAlignment="Center" />
-                      <Button Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2" Content="Add selection" Command="{Binding AddSelectionCommand}"
+                      <TextBlock Grid.Row="2" Classes="caption" Text="{Binding Summary}" VerticalAlignment="Center" />
+                      <Button Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Content="Add selection" Command="{Binding AddSelectionCommand}"
                               ToolTip.Tip="Put the selected syllables in this group" />
                     </Grid>
                   </Border>
@@ -128,7 +144,7 @@
               <TextBlock Classes="label" Text="Size (% height)" VerticalAlignment="Center" />
               <NumericUpDown Grid.Column="1" Value="{Binding Settings.SizePercent}" Minimum="1" Maximum="40" Increment="0.5" FormatString="0.##" />
               <TextBlock Grid.Row="1" Classes="label" Text="Colour" VerticalAlignment="Center" />
-              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Settings.TextColour, UpdateSourceTrigger=LostFocus}" />
+              <controls:ColourField Grid.Row="1" Grid.Column="1" Value="{Binding Settings.TextColour}" />
               <TextBlock Grid.Row="2" Classes="label" Text="Axis fitting" VerticalAlignment="Center" />
               <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding Settings.AxisFitting}" />
               <TextBlock Grid.Row="3" Classes="label" Text="Max weight" VerticalAlignment="Center" />
@@ -167,17 +183,20 @@
           <!-- ============ Ruler ============ -->
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsRuler}">
             <Expander.Header><TextBlock Classes="strong" Text="Ruler" /></Expander.Header>
-            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+            <Grid ColumnDefinitions="118,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="4">
               <TextBlock Classes="label" Text="Screen (beats)" VerticalAlignment="Center" ToolTip.Tip="How many beats span the screen width (S)" />
               <NumericUpDown Grid.Column="1" Value="{Binding Settings.ScreenWidth}" Minimum="1" Maximum="64" Increment="1" FormatString="0.##" />
+              <ToggleButton Grid.Column="2" Classes="key" IsChecked="{Binding Settings.ScreenWidthKeyed, Mode=OneWay}" Command="{Binding Settings.ToggleKeyCommand}" CommandParameter="ScreenWidth" />
               <TextBlock Grid.Row="1" Classes="label" Text="Loop (beats)" VerticalAlignment="Center" ToolTip.Tip="How many beats earlier each row above is (L)" />
               <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.LoopWidth}" Minimum="0.5" Maximum="64" Increment="1" FormatString="0.##" />
-              <TextBlock Grid.Row="2" Classes="label" Text="Downbeat (beats)" VerticalAlignment="Center" ToolTip.Tip="Where each row's loop starts: beat-widths from the left edge of the screen" />
-              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.DownbeatBeats}" Minimum="0" Maximum="64" Increment="0.125" FormatString="0.###" />
+              <ToggleButton Grid.Row="1" Grid.Column="2" Classes="key" IsChecked="{Binding Settings.LoopWidthKeyed, Mode=OneWay}" Command="{Binding Settings.ToggleKeyCommand}" CommandParameter="LoopWidth" />
+              <TextBlock Grid.Row="2" Classes="label" Text="Downbeat (beats)" VerticalAlignment="Center" ToolTip.Tip="Where each row's loop starts: beat-widths from the left edge of the screen, from 0 to the screen width" />
+              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.DownbeatBeats}" Minimum="0" Maximum="{Binding Settings.ScreenWidth}" Increment="0.125" FormatString="0.###" />
+              <ToggleButton Grid.Row="2" Grid.Column="2" Classes="key" IsChecked="{Binding Settings.DownbeatKeyed, Mode=OneWay}" Command="{Binding Settings.ToggleKeyCommand}" CommandParameter="Downbeat" />
               <TextBlock Grid.Row="3" Classes="label" Text="Height (%)" VerticalAlignment="Center" ToolTip.Tip="Where the active row sits down the screen" />
               <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Settings.VerticalPercent}" Minimum="0" Maximum="100" Increment="2.5" FormatString="0.##" />
-              <TextBlock Grid.Row="4" Grid.ColumnSpan="2" Classes="caption" TextWrapping="Wrap" Margin="0,4,0,0"
-                         Text="One value for the whole song for now. A word appears on the row whose loop it starts in, and the rest of its phrase stays on that row while it fits." />
+              <ToggleButton Grid.Row="3" Grid.Column="2" Classes="key" IsChecked="{Binding Settings.VerticalKeyed, Mode=OneWay}" Command="{Binding Settings.ToggleKeyCommand}" CommandParameter="VerticalPosition" />
+              <TextBlock Grid.Row="4" Grid.ColumnSpan="3" Classes="caption" TextWrapping="Wrap" Margin="0,4,0,0" Text="{Binding Settings.KeyBarText}" />
             </Grid>
           </Expander>
 
@@ -195,7 +214,7 @@
               <TextBlock Grid.Row="2" Classes="label" Text="Height" VerticalAlignment="Center" />
               <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.CanvasHeight}" Minimum="64" Maximum="8192" Increment="8" FormatString="0" />
               <TextBlock Grid.Row="3" Classes="label" Text="Background" VerticalAlignment="Center" />
-              <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Settings.BackgroundColour, UpdateSourceTrigger=LostFocus}" />
+              <controls:ColourField Grid.Row="3" Grid.Column="1" Value="{Binding Settings.BackgroundColour}" />
             </Grid>
           </Expander>
 

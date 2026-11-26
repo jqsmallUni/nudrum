@@ -10,8 +10,8 @@ namespace Wordrum.App.Stages.Visualise;
 
 /// <summary>
 /// The Visualise inspectors' settings: ruler, lyric display, style and canvas. Each value is read from the current
-/// project and each change is an undoable command. Phase 2 sets one value for the whole song; Phase 5 adds keyframes,
-/// so a ruler value here is the one at bar 1 and setting it replaces the track with a constant.
+/// project and each change is an undoable command. Ruler values are keyframed: the inspector shows and edits the values
+/// at the playhead's bar. The other settings are one value for the whole song.
 /// </summary>
 public sealed partial class DisplaySettingsViewModel : ObservableObject
 {
@@ -30,6 +30,11 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
             if (e.PropertyName == nameof(ProjectWorkspace.HasProject))
                 OnPropertyChanged(string.Empty);
         };
+        workspace.Transport.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Transport.PositionSeconds))
+                OnPlayheadMoved();
+        };
     }
 
     public ProjectWorkspace Workspace => workspace;
@@ -43,33 +48,102 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
     private CanvasSettings Canvas => Vis.Layout.Canvas;
 
     // ---------- Ruler ----------
+    // Ruler values can change across the song. The inspector shows the values in force at the playhead's beat; editing
+    // one changes it from the key before the playhead up to the next key. ◆ adds a key on the playhead's beat (or
+    // removes the key that's there).
+
+    /// <summary>The beat the playhead is on (rounded down): where ◆ puts a key.</summary>
+    public Tick KeyTick
+    {
+        get
+        {
+            if (workspace.Project?.Song.TempoMap is not { HasGrid: true } map)
+                return Tick.Zero;
+            double beat = map.BeatAtSeconds(workspace.Transport.PositionSeconds);
+            return Tick.FromBeats(Math.Max(0, Math.Floor(beat + 1e-6)));
+        }
+    }
+
+    /// <summary>"Values at bar 12, beat 3" for the inspector.</summary>
+    public string KeyBarText
+    {
+        get
+        {
+            if (workspace.Project?.Song.TempoMap is not { HasGrid: true } map)
+                return "";
+            BarPosition where = map.BarAt(KeyTick);
+            int keys = Enum.GetValues<RulerParam>().Sum(p => Math.Max(0, KeyframeCommands.Track(Ruler, p).Keys.Length - 1));
+            return $"Values at bar {where.Bar}, beat {where.BeatInBar + 1} (the playhead's beat). ◆ adds a key there; " +
+                   (keys == 0 ? "each value is the same for the whole song now." : $"{keys} key{(keys == 1 ? "" : "s")} so far, shown on the timeline.");
+        }
+    }
+
+    private double RulerValue(RulerParam param) => KeyframeCommands.ValueAt(Ruler, param, KeyTick);
+
+    private void SetRulerValue(RulerParam param, double value)
+    {
+        if (Math.Abs(RulerValue(param) - value) > 1e-9)
+            workspace.Execute(KeyframeCommands.SetValueAt(param, KeyTick, value));
+    }
+
+    private bool HasKeyHere(RulerParam param) => KeyTick > Tick.Zero && KeyframeCommands.Track(Ruler, param).KeyAt(KeyTick) is not null;
 
     /// <summary>Beats across the screen (S).</summary>
     public decimal ScreenWidth
     {
-        get => (decimal)Ruler.ScreenWidth.StepValueAt(Tick.Zero, RulerSettings.DefaultScreenWidth);
-        set => SetRuler(r => r with { ScreenWidth = ParamTrack<double>.Constant((double)value) }, "Set screen width");
+        get => (decimal)RulerValue(RulerParam.ScreenWidth);
+        set => SetRulerValue(RulerParam.ScreenWidth, (double)value);
     }
 
     /// <summary>Beats between rows (L).</summary>
     public decimal LoopWidth
     {
-        get => (decimal)Ruler.LoopWidth.StepValueAt(Tick.Zero, RulerSettings.DefaultLoopWidth);
-        set => SetRuler(r => r with { LoopWidth = ParamTrack<double>.Constant((double)value) }, "Set loop width");
+        get => (decimal)RulerValue(RulerParam.LoopWidth);
+        set => SetRulerValue(RulerParam.LoopWidth, (double)value);
     }
 
     /// <summary>Beat-widths from the left edge of the screen to each row's first downbeat.</summary>
     public decimal DownbeatBeats
     {
-        get => Math.Round((decimal)Ruler.Downbeat.StepValueAt(Tick.Zero, RulerSettings.DefaultDownbeat), 3);
-        set => SetRuler(r => r with { Downbeat = ParamTrack<double>.Constant((double)value) }, "Set downbeat");
+        get => Math.Round((decimal)Math.Clamp(RulerValue(RulerParam.Downbeat), 0, RulerValue(RulerParam.ScreenWidth)), 3);
+        set => SetRulerValue(RulerParam.Downbeat, Math.Clamp((double)value, 0, RulerValue(RulerParam.ScreenWidth)));
     }
 
     /// <summary>Where the active row sits down the screen, in percent.</summary>
     public decimal VerticalPercent
     {
-        get => Percent(Ruler.VerticalPosition.StepValueAt(Tick.Zero, RulerSettings.DefaultVerticalPosition));
-        set => SetRuler(r => r with { VerticalPosition = ParamTrack<double>.Constant((double)value / 100) }, "Set ruler height");
+        get => Percent(RulerValue(RulerParam.VerticalPosition));
+        set => SetRulerValue(RulerParam.VerticalPosition, (double)value / 100);
+    }
+
+    public bool ScreenWidthKeyed => HasKeyHere(RulerParam.ScreenWidth);
+    public bool LoopWidthKeyed => HasKeyHere(RulerParam.LoopWidth);
+    public bool DownbeatKeyed => HasKeyHere(RulerParam.Downbeat);
+    public bool VerticalKeyed => HasKeyHere(RulerParam.VerticalPosition);
+
+    /// <summary>◆: adds a key at the playhead's bar, or removes the key that's there. The parameter is a <see cref="RulerParam"/> name.</summary>
+    [RelayCommand]
+    private void ToggleKey(string param)
+    {
+        RulerParam which = Enum.Parse<RulerParam>(param);
+        Tick at = KeyTick;
+        if (at == Tick.Zero)
+            return; // the start of the song holds the starting value; it is always there
+        workspace.Execute(HasKeyHere(which) ? KeyframeCommands.DeleteKey(which, at) : KeyframeCommands.AddKey(which, at));
+    }
+
+    private Tick lastKeyTick = Tick.Zero;
+
+    /// <summary>The playhead moved: when it enters another bar, the ruler values shown change.</summary>
+    private void OnPlayheadMoved()
+    {
+        Tick now = KeyTick;
+        if (now == lastKeyTick)
+            return;
+        lastKeyTick = now;
+        foreach (string name in new[] { nameof(KeyTick), nameof(KeyBarText), nameof(ScreenWidth), nameof(LoopWidth), nameof(DownbeatBeats),
+                     nameof(VerticalPercent), nameof(ScreenWidthKeyed), nameof(LoopWidthKeyed), nameof(DownbeatKeyed), nameof(VerticalKeyed) })
+            OnPropertyChanged(name);
     }
 
     // ---------- Lyric display ----------

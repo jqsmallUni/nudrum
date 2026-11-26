@@ -55,7 +55,7 @@ public static class RulerGeometry
             Tick at = Tick.FromBeats(origin);
             double screen = Math.Max(MinimumWidth, ruler.ScreenWidth.StepValueAt(at, RulerSettings.DefaultScreenWidth));
             double loop = Math.Max(MinimumWidth, ruler.LoopWidth.StepValueAt(at, RulerSettings.DefaultLoopWidth));
-            // The downbeat is in beat-widths from the left edge; as a fraction of the width it is downbeat / S.
+            // The downbeat is in beat-widths from the left edge, between 0 and S; as a fraction of the width it is downbeat / S.
             double placement = Math.Clamp(ruler.Downbeat.StepValueAt(at, RulerSettings.DefaultDownbeat) / screen, 0, 1);
             rows.Add(new RowFrame(rows.Count, origin, screen, loop, placement));
             origin += loop;

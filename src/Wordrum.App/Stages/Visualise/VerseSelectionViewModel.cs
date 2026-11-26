@@ -39,11 +39,10 @@ public sealed partial class RhymeGroupItem(VerseSelectionViewModel owner, RhymeG
             OnPropertyChanged(nameof(Members));
             OnPropertyChanged(nameof(Summary));
         }
-        if (oldStyle.Colour != newStyle.Colour && pendingColour is null)
+        if (oldStyle.Colour != newStyle.Colour)
         {
             OnPropertyChanged(nameof(Colour));
             OnPropertyChanged(nameof(Swatch));
-            OnPropertyChanged(nameof(PickerColour));
         }
         if (oldStyle.Mode != newStyle.Mode)
             OnPropertyChanged(nameof(Mode));
@@ -76,40 +75,6 @@ public sealed partial class RhymeGroupItem(VerseSelectionViewModel owner, RhymeG
     }
 
     public IBrush Swatch => Color.TryParse(style.Colour, out Color c) ? new SolidColorBrush(c) : Brushes.Gray;
-
-    private Color? pendingColour;
-    private Avalonia.Threading.DispatcherTimer? colourTimer;
-
-    /// <summary>
-    /// The colour wheel's colour. Dragging around the wheel sends many colours; the swatch follows at once, and the colour
-    /// is saved (and the display updated) as one undoable change once it stops changing.
-    /// </summary>
-    public Color PickerColour
-    {
-        get => pendingColour ?? (Color.TryParse(style.Colour, out Color c) ? c : Colors.White);
-        set
-        {
-            if (value == PickerColour)
-                return;
-            pendingColour = value;
-            OnPropertyChanged(nameof(Swatch));
-            colourTimer ??= new Avalonia.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(350), Avalonia.Threading.DispatcherPriority.Normal, (_, _) => CommitColour());
-            colourTimer.Stop();
-            colourTimer.Start();
-        }
-    }
-
-    /// <summary>Saves a colour picked on the wheel.</summary>
-    public void CommitColour()
-    {
-        colourTimer?.Stop();
-        if (pendingColour is not { } c)
-            return;
-        pendingColour = null;
-        string hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-        if (!string.Equals(hex, style.Colour, StringComparison.OrdinalIgnoreCase))
-            owner.Execute(VerseCommands.SetRhymeStyle(Id, s => s with { Colour = hex }));
-    }
 
     public HighlightMode Mode
     {
@@ -260,15 +225,14 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Pins each selected word one row before or after the row it's on now, within its verse. A word only moves to a row
-    /// it can be seen on (at least partly); the others stay where they are.
+    /// Pins each selected word one row before or after the row it's on now, within its verse. Words may go to rows where
+    /// they're off screen; only the first and last rows of the verse stop them.
     /// </summary>
     private void MoveRows(int delta)
     {
         if (Selection.IsEmpty || workspace.Project is not { } project)
             return;
         CompiledScene scene = display.Scene;
-        double wordGap = Math.Max(0, scene.Display.WordGapBeats);
         var choices = new Dictionary<WordId, int>();
         int stuck = 0;
         foreach (Word word in Selection.Words)
@@ -281,10 +245,8 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
             }
             CompiledRow now = scene.Rows[run.Row];
             int target = now.Frame.K + delta;
-            double start = word.Syllables[0].Onset.Beats;
-            double end = Math.Max(start, word.Syllables[^1].End.Beats - wordGap);
-            bool shown = target >= 0 && scene.Rows.Any(r => r.Section == now.Section && r.Frame.K == target && r.Frame.Shows(start, end));
-            if (shown)
+            bool exists = target >= 0 && scene.Rows.Any(r => r.Section == now.Section && r.Frame.K == target);
+            if (exists)
                 choices[word.Id] = target;
             else
                 stuck++;
@@ -292,8 +254,8 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
         if (choices.Count > 0)
             Execute(VerseCommands.SetWordRowChoices(choices, delta < 0 ? "Move up a row" : "Move down a row"));
         MoveMessage = stuck == 0 ? ""
-            : choices.Count == 0 ? $"Can't move {(delta < 0 ? "up" : "down")}: there's no row {(delta < 0 ? "above" : "below")} where {(stuck == 1 ? "it" : "they")} would be on screen."
-            : $"{stuck} word{(stuck == 1 ? "" : "s")} couldn't move {(delta < 0 ? "up" : "down")}: no row {(delta < 0 ? "above" : "below")} shows {(stuck == 1 ? "it" : "them")}.";
+            : choices.Count == 0 ? $"Can't move {(delta < 0 ? "up: this is the verse's first row" : "down: this is the verse's last row")}."
+            : $"{stuck} word{(stuck == 1 ? "" : "s")} couldn't move {(delta < 0 ? "up past the verse's first row" : "down past the verse's last row")}.";
     }
 
     partial void OnPinRowChanged(bool value)

@@ -14,6 +14,7 @@ public partial class App : Application
     {
         AvaloniaXamlLoader.Load(this);
         KeepNumberBoxesFilled();
+        Wordrum.App.Controls.ColourField.ScreenPicker = Platform?.ScreenColourPicker;
     }
 
     /// <summary>

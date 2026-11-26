@@ -145,8 +145,10 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
                 WordRow? setting = vis.Layout.WordRows.GetValueOrDefault(word.Id);
 
                 int chosen;
-                if (setting?.RowChoice is int pinned && visible is { } shown && pinned >= shown.First && pinned <= shown.Last)
+                if (setting?.RowChoice is int pinned && pinned >= 0 && pinned < frames.Length)
                 {
+                    // A pin may put a word on any row of its verse, even one where it is off screen (to hide it, or to
+                    // have it slide in when the downbeat moves).
                     chosen = pinned;
                 }
                 else if (candidates is not { } range)
@@ -184,7 +186,8 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
                             runs.Count, syllable.Id, word.Id, timingIndex[syllable.Id], row.Index, k == chosen,
                             (float)row.Frame.OffsetX(syllable.Onset.Beats, width), slot, text, fill);
                         row.Runs.Add(run.Index);
-                        if (run.IsPrimary)
+                        // A word pinned where it's off screen doesn't make its row the active one.
+                        if (run.IsPrimary && row.Frame.Shows(start, end))
                             row.ActiveFrom = Math.Min(row.ActiveFrom, timing[run.Timing].LeadInStart);
                         runs.Add(run);
                     }

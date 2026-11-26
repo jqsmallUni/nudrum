@@ -34,4 +34,7 @@ public interface IPlatform
 
     /// <summary>A project passed on the command line, if any.</summary>
     IProjectStorage? StartupProject { get; }
+
+    /// <summary>The eyedropper that picks a colour from anywhere on screen, or null where there isn't one.</summary>
+    Wordrum.App.Controls.IScreenColourPicker? ScreenColourPicker => null;
 }

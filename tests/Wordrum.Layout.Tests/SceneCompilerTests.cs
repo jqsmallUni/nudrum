@@ -189,6 +189,31 @@ public class SceneCompilerTests : IDisposable
     }
 
     [Fact]
+    public void A_word_can_be_pinned_to_a_row_where_it_is_off_screen_without_making_that_row_active()
+    {
+        // "far" at beat 1 is on row 0 only (S 8, L 4, downbeat at the left edge); pinned to row 3 it's off screen there.
+        Project project = Build([[W("far", 1, 1)], [W("next", 13, 1)]], RulerOf(8, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
+        WordId far = project.Song.Lyrics.Phrases[0].Words[0].Id;
+        project = project with
+        {
+            Visualisation = project.Visualisation with
+            {
+                Layout = project.Visualisation.Layout with
+                {
+                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(far, new WordRow { RowChoice = 3 })
+                }
+            }
+        };
+
+        CompiledScene scene = compiler.Compile(project);
+
+        GlyphRun run = scene.Runs.First(r => r.Word == far);
+        Assert.Equal(3, run.Row);
+        Assert.True(run.OffsetX < 0, "drawn left of the screen");
+        Assert.Equal(6.4, scene.Rows[3].ActiveFrom, 6);              // made active by "next" (beat 13, less its lead-in), not by "far"
+    }
+
+    [Fact]
     public void Rows_become_active_in_order_and_scroll_to_them()
     {
         CompiledScene scene = compiler.Compile(PlanExample());
