@@ -32,8 +32,21 @@ public sealed record ExportFormatOption(VideoFormat Format, string Name)
     public override string ToString() => Name;
 }
 
+/// <summary>Which parts of the display a video shows: everything, or one layer for compositing in an editor.</summary>
+public enum ExportLayer
+{
+    Everything,
+    LyricsOnly,
+    DrumsOnly
+}
+
+public sealed record ExportLayerOption(ExportLayer Layer, string Name)
+{
+    public override string ToString() => Name;
+}
+
 /// <summary>
-/// The Export inspector (Docs/PLAN.md §9): range, size, frame rate, format and audio, then the offscreen frame loop
+/// The Export inspector (Docs/PLAN.md §9): range, size, frame rate, format, layer and audio, then the offscreen frame loop
 /// with progress. The video shows exactly what the preview shows at each frame's time.
 /// </summary>
 public sealed partial class ExportViewModel : ObservableObject
@@ -65,7 +78,42 @@ public sealed partial class ExportViewModel : ObservableObject
     private int framesPerSecond = 30;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanBeTransparent), nameof(BackgroundText))]
     private ExportFormatOption? selectedFormat;
+
+    /// <summary>Lyrics and drums together, or one of them alone.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundText))]
+    private ExportLayerOption layer = Layers[0];
+
+    /// <summary>Leave the background clear (ProRes only, which has alpha), so the video can be laid over another.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundText))]
+    private bool transparentBackground;
+
+    public static ExportLayerOption[] Layers { get; } =
+    [
+        new(ExportLayer.Everything, "Lyrics and drums"),
+        new(ExportLayer.LyricsOnly, "Lyrics only"),
+        new(ExportLayer.DrumsOnly, "Drums only")
+    ];
+
+    public bool CanBeTransparent => SelectedFormat?.Format == VideoFormat.ProRes4444Mov;
+
+    /// <summary>What the video's background will be, for the caption under the layer choice.</summary>
+    public string BackgroundText => CanBeTransparent && TransparentBackground
+        ? "The background is left clear (alpha), for laying the video over others in an editor."
+        : Layer.Layer == ExportLayer.Everything
+            ? "The background is the canvas colour (Background page)."
+            : "The layer is drawn over the canvas colour (Background page): black suits Add or Screen blending, a green key colour suits chroma keying."
+              + (CanBeTransparent ? "" : " ProRes can leave it clear instead.");
+
+    /// <summary>A layer on its own is usually wanted see-through, where the format allows it.</summary>
+    partial void OnLayerChanged(ExportLayerOption value)
+    {
+        if (value.Layer != ExportLayer.Everything)
+            TransparentBackground = true;
+    }
 
     [ObservableProperty]
     private bool includeAudio = true;
@@ -197,6 +245,7 @@ public sealed partial class ExportViewModel : ObservableObject
         }
 
         string suggested = SelectedRange is { Name: not "Whole song" } range ? $"{project.Meta.Name} - {range.Name}" : project.Meta.Name;
+        suggested += Layer.Layer switch { ExportLayer.LyricsOnly => " (lyrics)", ExportLayer.DrumsOnly => " (drums)", _ => "" };
         string? destination;
         try
         {
@@ -221,7 +270,7 @@ public sealed partial class ExportViewModel : ObservableObject
             FramesPerSecond = FramesPerSecond,
             Format = format.Format,
             Audio = IncludeAudio ? workspace.Audio : null,
-            Paint = PaintOptions.Default
+            Paint = PaintFor(Layer.Layer, CanBeTransparent && TransparentBackground)
         };
 
         IsExporting = true;
@@ -270,6 +319,14 @@ public sealed partial class ExportViewModel : ObservableObject
             IsExporting = false;
         }
     }
+
+    /// <summary>What an export paints: the chosen layer, over the background unless it's left clear.</summary>
+    public static PaintOptions PaintFor(ExportLayer layer, bool transparent) => new()
+    {
+        Background = !transparent,
+        Lyrics = layer != ExportLayer.DrumsOnly,
+        Drums = layer != ExportLayer.LyricsOnly
+    };
 
     private bool CanCancel() => IsExporting;
 

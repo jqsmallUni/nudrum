@@ -35,6 +35,9 @@ public sealed class FrameDescription
 
     /// <summary>Beat lines across the whole height, drawn first (behind everything else).</summary>
     public List<LineItem> Lines { get; } = [];
+
+    /// <summary>Drum effects, drawn behind the text (the drums layer).</summary>
+    public List<EffectItem> Effects { get; } = [];
     public List<BandItem> Bands { get; } = [];
     public List<GlyphItem> Glyphs { get; } = [];
 
@@ -45,6 +48,22 @@ public sealed class FrameDescription
     public List<BandItem> Overlays { get; } = [];
     public List<HitRegion> Hits { get; } = [];
 }
+
+/// <summary>The shapes drum effects are made of.</summary>
+public enum EffectShape
+{
+    /// <summary>A filled circle fading from its colour at the centre to clear at <see cref="EffectItem.Radius"/>.</summary>
+    Glow,
+
+    /// <summary>A circle's outline, <see cref="EffectItem.Stroke"/> thick.</summary>
+    Ring,
+
+    /// <summary>A small filled circle.</summary>
+    Dot
+}
+
+/// <summary>One shape of a drum effect, in canvas units.</summary>
+public readonly record struct EffectItem(EffectShape Shape, SKPoint Centre, float Radius, float Stroke, SKColor Colour, float Alpha);
 
 /// <summary>A vertical line from the top of the canvas to the bottom.</summary>
 public readonly record struct LineItem(float X, SKColor Colour, float Thickness);

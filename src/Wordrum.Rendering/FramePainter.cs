@@ -2,12 +2,19 @@ using SkiaSharp;
 
 namespace Wordrum.Rendering;
 
-/// <summary>What to draw. The preview shows everything; exports can leave the background out.</summary>
+/// <summary>
+/// What to draw. The preview shows everything; exports can leave the background out, or draw one layer only: the
+/// lyrics (text, rhyme highlights, beat lines and the beat ruler) or the drum effects.
+/// </summary>
 public sealed record PaintOptions
 {
     public static readonly PaintOptions Default = new();
 
     public bool Background { get; init; } = true;
+
+    public bool Lyrics { get; init; } = true;
+
+    public bool Drums { get; init; } = true;
 }
 
 /// <summary>
@@ -32,6 +39,11 @@ public static class FramePainter
                 paint.Color = frame.Background;
                 canvas.DrawRect(area, paint);
             }
+
+            if (options.Drums)
+                PaintEffects(canvas, frame.Effects, paint);
+            if (!options.Lyrics)
+                return;
 
             if (frame.Lines.Count > 0)
             {
@@ -101,6 +113,40 @@ public static class FramePainter
         Paint(canvas, frame, options);
         canvas.RestoreToCount(save);
         return matrix;
+    }
+
+    /// <summary>Drum effects: glows as radial gradients, rings as outlines, dots filled.</summary>
+    private static void PaintEffects(SKCanvas canvas, List<EffectItem> effects, SKPaint paint)
+    {
+        foreach (EffectItem effect in effects)
+        {
+            if (effect.Alpha <= 0.002f || effect.Radius <= 0)
+                continue;
+            SKColor colour = effect.Colour.WithAlpha((byte)Math.Clamp(effect.Colour.Alpha * effect.Alpha, 0, 255));
+            switch (effect.Shape)
+            {
+                case EffectShape.Glow:
+                    using (var shader = SKShader.CreateRadialGradient(effect.Centre, effect.Radius,
+                        [colour, colour.WithAlpha((byte)(colour.Alpha * 0.6f)), colour.WithAlpha(0)], [0, 0.3f, 1], SKShaderTileMode.Clamp))
+                    {
+                        paint.Shader = shader;
+                        canvas.DrawCircle(effect.Centre, effect.Radius, paint);
+                        paint.Shader = null;
+                    }
+                    break;
+                case EffectShape.Ring:
+                    paint.Style = SKPaintStyle.Stroke;
+                    paint.StrokeWidth = effect.Stroke;
+                    paint.Color = colour;
+                    canvas.DrawCircle(effect.Centre, effect.Radius, paint);
+                    paint.Style = SKPaintStyle.Fill;
+                    break;
+                case EffectShape.Dot:
+                    paint.Color = colour;
+                    canvas.DrawCircle(effect.Centre, effect.Radius, paint);
+                    break;
+            }
+        }
     }
 
     /// <summary>The beat ruler: its rounded strip, the ticks and numbers clipped to it, and the playhead with its cap.</summary>

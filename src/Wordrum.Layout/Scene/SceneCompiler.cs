@@ -108,7 +108,52 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
                     ParseColour(lines.BarColour, new SKColor(0xF0, 0xEE, 0xE7, 0x66)), (float)lines.BarThickness)
                 : null,
             plan.Ruler is { } ruler ? RulerStyleOf(c, ruler) : null,
-            RowEntries(c));
+            RowEntries(c),
+            BuildDrums(c));
+    }
+
+    /// <summary>
+    /// 6. The drum hits whose voices show an effect, in time order. Each takes its voice's effect (its own or its kind's
+    /// default) and colour (the effect's own or the voice's).
+    /// </summary>
+    private static DrumTrack? BuildDrums(CompileContext c)
+    {
+        Drums drums = c.Song.Drums;
+        DrumDisplay display = c.Vis.Look.DrumDisplay;
+        if (!display.Visible || drums.Hits.IsDefaultOrEmpty || drums.Kit.IsDefaultOrEmpty || !c.Tempo.HasGrid)
+            return null;
+
+        var voices = new Dictionary<DrumVoiceId, (DrumEffect Effect, SKColor Colour)>();
+        foreach (DrumVoice voice in drums.Kit)
+        {
+            DrumEffect effect = display.EffectFor(voice);
+            if (effect.Kind == DrumEffectKind.None || effect.Lifetime <= 0 || effect.Intensity <= 0 || effect.Size <= 0)
+                continue;
+            voices[voice.Id] = (effect, ParseColour(effect.Colour ?? voice.Colour, SKColors.White));
+        }
+
+        var events = ImmutableArray.CreateBuilder<DrumEvent>();
+        double longest = 0;
+        foreach (DrumHit hit in drums.Hits)
+        {
+            if (!voices.TryGetValue(hit.VoiceId, out var look) || hit.Velocity <= 0)
+                continue;
+            events.Add(new DrumEvent(c.Tempo.SecondsAt(hit.At), hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Effect, look.Colour, SeedOf(hit.Id)));
+            longest = Math.Max(longest, look.Effect.Lifetime);
+        }
+        if (events.Count == 0)
+            return null;
+        events.Sort((a, b) => a.Seconds.CompareTo(b.Seconds));
+        return new DrumTrack(events.ToImmutable(), longest);
+    }
+
+    /// <summary>A well-mixed seed from a hit's id (SplitMix64's finaliser), so neighbouring ids vary as much as any.</summary>
+    private static ulong SeedOf(DrumHitId id)
+    {
+        ulong z = (ulong)id.Value * 0x9E3779B97F4A7C15UL + 0x632BE59BD9B4E019UL;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+        return z ^ (z >> 31);
     }
 
     /// <summary>

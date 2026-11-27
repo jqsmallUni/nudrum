@@ -25,6 +25,25 @@ public class ProjectSerializerTests
     }
 
     [Fact]
+    public void Drum_effects_are_saved_per_voice_and_old_files_get_the_defaults()
+    {
+        Project project = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(Project.CreateNew("Song"));
+        DrumVoiceId kick = project.Song.Drums.Kit[0].Id;
+        project = Wordrum.Core.Editing.DrumCommands.SetEffect(kick, e => e with { Kind = DrumEffectKind.Particles, AnchorY = DrumAnchorY.Fixed }).Apply(project);
+
+        string json = ProjectSerializer.Serialize(project);
+        DrumEffect loaded = ProjectSerializer.Deserialize(json).Visualisation.Look.DrumDisplay.Effects[kick];
+        Assert.Equal((DrumEffectKind.Particles, DrumAnchorY.Fixed), (loaded.Kind, loaded.AnchorY));
+        Assert.Contains("\"particles\"", json, StringComparison.OrdinalIgnoreCase);
+
+        JsonObject root = JsonNode.Parse(json)!.AsObject();
+        root["project"]!["visualisation"]!["look"]!.AsObject().Remove("drumDisplay");
+        DrumDisplay missing = ProjectSerializer.Deserialize(root.ToJsonString()).Visualisation.Look.DrumDisplay;
+        Assert.True(missing.Visible);
+        Assert.Empty(missing.Effects);
+    }
+
+    [Fact]
     public void Json_uses_plain_numbers_for_ids_and_ticks_and_names_for_enums()
     {
         JsonObject root = JsonNode.Parse(ProjectSerializer.Serialize(SampleProject()))!.AsObject();

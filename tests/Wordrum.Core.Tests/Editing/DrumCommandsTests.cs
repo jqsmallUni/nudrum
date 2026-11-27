@@ -95,4 +95,25 @@ public class DrumCommandsTests
         Project left = DrumCommands.RepeatHits([first], Tick.FromBeats(4), -Tick.FromBeats(4), 3).Apply(p);
         Assert.Equal([0, 4, 9, 14], left.Song.Drums.Hits.Select(h => (int)h.At.Beats));   // copies 2 and 3 fall before the start
     }
+
+    [Fact]
+    public void Effects_start_from_the_kind_default_and_can_be_reset_copied_and_removed()
+    {
+        Project p = WithKit();
+        DrumVoiceId kick = Voice(p, DrumKind.Kick), snare = Voice(p, DrumKind.Snare), hats = Voice(p, DrumKind.HiHat);
+        DrumVoice Of(Project q, DrumVoiceId id) => q.Song.Drums.Kit.First(v => v.Id == id);
+        Assert.Equal(DrumEffectKind.Shockwave, p.Visualisation.Look.DrumDisplay.EffectFor(Of(p, kick)).Kind);
+
+        p = DrumCommands.SetEffect(kick, e => e with { Size = 0.3 }).Apply(p);
+        DrumEffect own = p.Visualisation.Look.DrumDisplay.Effects[kick];
+        Assert.Equal((DrumEffectKind.Shockwave, 0.3), (own.Kind, own.Size));  // the rest of the default is kept
+        p = DrumCommands.SetEffect(snare, e => e with { Colour = "#123456" }).Apply(p);
+
+        Project copied = DrumCommands.CopyEffectToAll(kick).Apply(p);
+        Assert.All([snare, hats], id => Assert.Equal(0.3, copied.Visualisation.Look.DrumDisplay.EffectFor(Of(copied, id)).Size));
+        Assert.Equal("#123456", copied.Visualisation.Look.DrumDisplay.Effects[snare].Colour);   // keeps its colour
+
+        Assert.False(DrumCommands.ResetEffect(kick).Apply(p).Visualisation.Look.DrumDisplay.Effects.ContainsKey(kick));
+        Assert.False(DrumCommands.RemoveVoice(kick).Apply(p).Visualisation.Look.DrumDisplay.Effects.ContainsKey(kick));
+    }
 }

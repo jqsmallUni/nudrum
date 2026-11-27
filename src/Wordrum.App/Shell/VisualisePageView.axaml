@@ -4,6 +4,7 @@
              xmlns:controls="clr-namespace:Wordrum.App.Controls"
              xmlns:visualise="clr-namespace:Wordrum.App.Stages.Visualise"
              xmlns:timeline="clr-namespace:Wordrum.App.Controls.Timeline"
+             xmlns:export="clr-namespace:Wordrum.App.Stages.Export"
              x:Class="Wordrum.App.Shell.VisualisePageView"
              x:DataType="shell:VisualisePage"
              x:CompileBindings="True">
@@ -413,7 +414,7 @@
           <!-- ============ Export ============ -->
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsExport}">
             <Expander.Header><TextBlock Classes="strong" Text="Video" /></Expander.Header>
-            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Export.CanEdit}">
+            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Export.CanEdit}">
               <TextBlock Classes="label" Text="Range" VerticalAlignment="Center" />
               <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Ranges}" SelectedItem="{Binding Export.SelectedRange}" />
               <TextBlock Grid.Row="1" Classes="label" Text="Start (s)" VerticalAlignment="Center" />
@@ -429,6 +430,11 @@
               <ComboBox Grid.Row="6" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Formats}" SelectedItem="{Binding Export.SelectedFormat}" />
               <TextBlock Grid.Row="7" Classes="label" Text="Audio" VerticalAlignment="Center" />
               <CheckBox Grid.Row="7" Grid.Column="1" IsChecked="{Binding Export.IncludeAudio}" IsEnabled="{Binding Export.HasAudio}" Content="Include the song" />
+              <TextBlock Grid.Row="8" Classes="label" Text="Layer" VerticalAlignment="Center"
+                         ToolTip.Tip="Export the lyrics and the drum effects separately to combine them in another editor" />
+              <ComboBox Grid.Row="8" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static export:ExportViewModel.Layers}" SelectedItem="{Binding Export.Layer}" />
+              <CheckBox Grid.Row="9" Grid.Column="1" IsChecked="{Binding Export.TransparentBackground}" IsVisible="{Binding Export.CanBeTransparent}" Content="Transparent background" />
+              <TextBlock Grid.Row="10" Grid.Column="1" Classes="caption" TextWrapping="Wrap" Text="{Binding Export.BackgroundText}" />
             </Grid>
           </Expander>
 
@@ -444,8 +450,88 @@
             </StackPanel>
           </Expander>
 
+          <!-- ============ Drum effects ============ -->
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumEffects}">
+            <Expander.Header><TextBlock Classes="strong" Text="Drums" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding DrumEffects.HasProject}">
+              <CheckBox IsChecked="{Binding DrumEffects.EffectsVisible}" Content="Show drum effects" />
+              <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding DrumEffects.KitText}"
+                         IsVisible="{Binding DrumEffects.KitText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <Grid ColumnDefinitions="118,*" IsVisible="{Binding DrumEffects.HasKit}">
+                <TextBlock Classes="label" Text="Voice" VerticalAlignment="Center" ToolTip.Tip="The drum sound whose effect to edit" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding DrumEffects.Voices}" SelectedItem="{Binding DrumEffects.SelectedVoice}" />
+              </Grid>
+              <Button Content="Edit hits on the Drums page" HorizontalAlignment="Stretch" Command="{Binding DrumEffects.OpenDrumsPageCommand}"
+                      ToolTip.Tip="Add voices and place, move or copy their hits" />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumEffects}">
+            <Expander.Header><TextBlock Classes="strong" Text="Effect" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding DrumEffects.HasVoice}">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                <TextBlock Classes="label" Text="Effect" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DrumEffectsViewModel.Kinds}" SelectedItem="{Binding DrumEffects.Kind}" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Colour" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
+                           ToolTip.Tip="The voice's colour unless you pick another" />
+                <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="{Binding DrumEffects.ShowsEffect}">
+                  <controls:ColourField Value="{Binding DrumEffects.Colour}" />
+                  <Button Grid.Column="1" Content="↺" Padding="0" Width="28" HorizontalContentAlignment="Center"
+                          Command="{Binding DrumEffects.UseVoiceColourCommand}" IsVisible="{Binding DrumEffects.HasOwnColour}" ToolTip.Tip="Use the voice's colour" />
+                </Grid>
+                <TextBlock Grid.Row="2" Classes="label" Text="Size (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
+                           ToolTip.Tip="How far the effect reaches, in percent of the screen's height" />
+                <NumericUpDown Grid.Row="2" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.SizePercent}" Minimum="0.5" Maximum="100" Increment="1" FormatString="0.#" />
+                <TextBlock Grid.Row="3" Classes="label" Text="Lasts (s)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
+                           ToolTip.Tip="How long each hit's effect stays on screen" />
+                <NumericUpDown Grid.Row="3" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.Lifetime}" Minimum="0.05" Maximum="4" Increment="0.05" FormatString="0.##" />
+                <TextBlock Grid.Row="4" Classes="label" Text="Intensity (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
+                           ToolTip.Tip="How strong the effect is at its peak; each hit's velocity scales it" />
+                <NumericUpDown Grid.Row="4" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.IntensityPercent}" Minimum="0" Maximum="100" Increment="5" FormatString="0" />
+                <TextBlock Grid.Row="5" Classes="label" Text="Randomness (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
+                           ToolTip.Tip="How much each hit varies in place, size and shape (the same on every playback and export)" />
+                <NumericUpDown Grid.Row="5" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.RandomnessPercent}" Minimum="0" Maximum="100" Increment="5" FormatString="0" />
+                <TextBlock Grid.Row="6" Classes="label" Text="Particles" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.IsParticles}"
+                           ToolTip.Tip="How many dots each burst has (fewer for softer hits)" />
+                <NumericUpDown Grid.Row="6" Grid.Column="1" IsVisible="{Binding DrumEffects.IsParticles}" Value="{Binding DrumEffects.Count}" Minimum="1" Maximum="200" Increment="1" FormatString="0" />
+                <TextBlock Grid.Row="7" Classes="label" Text="Thickness (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.IsShockwave}"
+                           ToolTip.Tip="The ring's starting thickness, in percent of the screen's height" />
+                <NumericUpDown Grid.Row="7" Grid.Column="1" IsVisible="{Binding DrumEffects.IsShockwave}" Value="{Binding DrumEffects.ThicknessPercent}" Minimum="0.1" Maximum="20" Increment="0.2" FormatString="0.#" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Button Content="Copy to all voices" HorizontalAlignment="Stretch" Command="{Binding DrumEffects.CopyToAllCommand}"
+                        ToolTip.Tip="Give every voice this effect (each keeps its own colour)" />
+                <Button Grid.Column="1" Content="Reset" HorizontalAlignment="Stretch" Command="{Binding DrumEffects.ResetCommand}" IsEnabled="{Binding DrumEffects.HasOwnEffect}"
+                        ToolTip.Tip="Back to the default effect for this kind of drum" />
+              </Grid>
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumEffects}">
+            <Expander.Header><TextBlock Classes="strong" Text="Where it appears" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding DrumEffects.HasVoice}">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                <TextBlock Classes="label" Text="Up and down" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DrumEffectsViewModel.VerticalAnchors}" SelectedItem="{Binding DrumEffects.AnchorY}" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Offset (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.IsOnActiveRow}"
+                           ToolTip.Tip="How far below the row's baseline, in percent of the screen's height (negative is above)" />
+                <NumericUpDown Grid.Row="1" Grid.Column="1" IsVisible="{Binding DrumEffects.IsOnActiveRow}" Value="{Binding DrumEffects.OffsetYPercent}" Minimum="-100" Maximum="100" Increment="0.5" FormatString="0.#" />
+                <TextBlock Grid.Row="2" Classes="label" Text="Height (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.IsFixedY}"
+                           ToolTip.Tip="From the top of the screen (0) to the bottom (100)" />
+                <NumericUpDown Grid.Row="2" Grid.Column="1" IsVisible="{Binding DrumEffects.IsFixedY}" Value="{Binding DrumEffects.FixedYPercent}" Minimum="0" Maximum="100" Increment="1" FormatString="0.#" />
+                <TextBlock Grid.Row="3" Classes="label" Text="Across" VerticalAlignment="Center" />
+                <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DrumEffectsViewModel.HorizontalAnchors}" SelectedItem="{Binding DrumEffects.AnchorX}" />
+                <TextBlock Grid.Row="4" Classes="label" Text="Position (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.IsFixedX}"
+                           ToolTip.Tip="From the left of the screen (0) to the right (100)" />
+                <NumericUpDown Grid.Row="4" Grid.Column="1" IsVisible="{Binding DrumEffects.IsFixedX}" Value="{Binding DrumEffects.FixedXPercent}" Minimum="0" Maximum="100" Increment="1" FormatString="0.#" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Each effect stays where it started while it plays. Play or scrub the timeline to preview it." />
+            </StackPanel>
+          </Expander>
+
           <!-- ============ Coming next, per mode ============ -->
-          <Expander Classes="fold" IsExpanded="{Binding IsDrumEffects}">
+          <Expander Classes="fold" IsExpanded="False">
             <Expander.Header>
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBlock Classes="strong" Text="Coming later" />

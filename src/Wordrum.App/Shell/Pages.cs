@@ -52,7 +52,8 @@ public sealed record VisualisePage(
     DisplaySettingsViewModel Settings,
     ExportViewModel Export,
     VerseSelectionViewModel Selected,
-    StylesViewModel Styles)
+    StylesViewModel Styles,
+    DrumEffectsViewModel DrumEffects)
 {
     public bool IsExport => Mode == VisualiseMode.Export;
     public bool IsLyrics => Mode == VisualiseMode.Lyrics;

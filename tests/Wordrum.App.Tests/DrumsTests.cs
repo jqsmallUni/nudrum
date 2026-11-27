@@ -124,4 +124,43 @@ public class DrumsTests
         vm.Workspace.Undo();
         Assert.Equal(2, vm.Workspace.Project!.Song.Drums.Hits.Length);
     }
+
+    [Fact]
+    public async Task The_drum_effects_inspector_edits_the_picked_voice_and_opens_the_drums_page()
+    {
+        MainViewModel vm = await OpenAsync();
+        var effects = vm.DrumEffects;
+        Assert.False(effects.HasKit);
+        vm.Drums.AddDefaultKitCommand.Execute(null);
+
+        Assert.Equal(["Kick", "Snare", "Hi-hat"], effects.Voices.Select(v => v.Name));
+        Assert.Equal("Kick", effects.SelectedVoice!.Name);                 // the first voice is picked
+        Assert.Equal(DrumEffectKind.Shockwave, effects.Kind.Value);          // a kick's default
+        Assert.False(effects.HasOwnEffect);
+
+        effects.SelectedVoice = effects.Voices[1];
+        effects.Kind = Wordrum.App.Stages.Visualise.DrumEffectsViewModel.Kinds.Single(k => k.Value == DrumEffectKind.Particles);
+        effects.SizePercent = 20;
+        effects.AnchorX = Wordrum.App.Stages.Visualise.DrumEffectsViewModel.HorizontalAnchors.Single(a => a.Value == DrumAnchorX.Fixed);
+        DrumEffect snare = vm.Workspace.Project!.Visualisation.Look.DrumDisplay.Effects[effects.Voices[1].Id];
+        Assert.Equal((DrumEffectKind.Particles, 0.2, DrumAnchorX.Fixed), (snare.Kind, snare.Size, snare.AnchorX));
+        Assert.True(effects.IsParticles && effects.IsFixedX && effects.HasOwnEffect);
+        Assert.Equal(effects.Voices[1].Colour, effects.Colour);              // the voice's colour until one is picked
+
+        vm.Workspace.Undo();
+        Assert.Equal(DrumAnchorX.Random, effects.AnchorX.Value);
+        Assert.Equal("Snare", effects.SelectedVoice!.Name);                 // the pick survives edits
+
+        effects.OpenDrumsPageCommand.Execute(null);
+        Assert.Equal(Wordrum.App.Shell.AppPage.Drums, vm.CurrentPage);
+    }
+
+    [Fact]
+    public void Export_layers_paint_one_part_and_can_leave_the_background_clear()
+    {
+        var drums = Wordrum.App.Stages.Export.ExportViewModel.PaintFor(Wordrum.App.Stages.Export.ExportLayer.DrumsOnly, transparent: true);
+        var lyrics = Wordrum.App.Stages.Export.ExportViewModel.PaintFor(Wordrum.App.Stages.Export.ExportLayer.LyricsOnly, transparent: false);
+        Assert.Equal((false, false, true), (drums.Background, drums.Lyrics, drums.Drums));
+        Assert.Equal((true, true, false), (lyrics.Background, lyrics.Lyrics, lyrics.Drums));
+    }
 }

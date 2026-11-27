@@ -41,13 +41,63 @@ public static class DrumCommands
             return updated == kit[i] ? project : WithDrums(project, d => d with { Kit = kit.SetItem(i, updated) });
         });
 
-    /// <summary>Removes a voice and all its hits.</summary>
+    /// <summary>Removes a voice, all its hits and its effect.</summary>
     public static IEditCommand RemoveVoice(DrumVoiceId id) => new EditCommand(
         "Remove drum voice",
-        ChangeScope.Drums,
-        project => Kit(project).Any(v => v.Id == id)
-            ? WithDrums(project, d => d with { Kit = d.Kit.RemoveAll(v => v.Id == id), Hits = Hits(project).RemoveAll(h => h.VoiceId == id) })
+        ChangeScope.Drums | ChangeScope.Look,
+        project =>
+        {
+            if (!Kit(project).Any(v => v.Id == id))
+                return project;
+            project = WithDrums(project, d => d with { Kit = d.Kit.RemoveAll(v => v.Id == id), Hits = Hits(project).RemoveAll(h => h.VoiceId == id) });
+            return WithDrumDisplay(project, d => d.Effects.ContainsKey(id) ? d with { Effects = d.Effects.Remove(id) } : d);
+        });
+
+    // ---------- Effects (how hits show on the display) ----------
+
+    /// <summary>Changes a voice's effect, starting from its current one (its own, or its kind's default).</summary>
+    public static IEditCommand SetEffect(DrumVoiceId id, Func<DrumEffect, DrumEffect> change, string name = "Edit drum effect") => new EditCommand(
+        name,
+        ChangeScope.Look,
+        project =>
+        {
+            if (Kit(project).FirstOrDefault(v => v.Id == id) is not { } voice)
+                return project;
+            DrumDisplay display = project.Visualisation.Look.DrumDisplay;
+            DrumEffect current = display.EffectFor(voice), next = change(current);
+            return next == current ? project : WithDrumDisplay(project, d => d with { Effects = d.Effects.SetItem(id, next) });
+        });
+
+    /// <summary>Puts a voice's effect back to its kind's default.</summary>
+    public static IEditCommand ResetEffect(DrumVoiceId id) => new EditCommand(
+        "Reset drum effect",
+        ChangeScope.Look,
+        project => project.Visualisation.Look.DrumDisplay.Effects.ContainsKey(id)
+            ? WithDrumDisplay(project, d => d with { Effects = d.Effects.Remove(id) })
             : project);
+
+    /// <summary>Copies one voice's effect to every other voice, keeping each voice's own colour.</summary>
+    public static IEditCommand CopyEffectToAll(DrumVoiceId from) => new EditCommand(
+        "Copy drum effect to every voice",
+        ChangeScope.Look,
+        project =>
+        {
+            ImmutableArray<DrumVoice> kit = Kit(project);
+            if (kit.FirstOrDefault(v => v.Id == from) is not { } source)
+                return project;
+            DrumDisplay display = project.Visualisation.Look.DrumDisplay;
+            DrumEffect effect = display.EffectFor(source);
+            var effects = display.Effects;
+            foreach (DrumVoice voice in kit.Where(v => v.Id != from))
+                effects = effects.SetItem(voice.Id, effect with { Colour = display.EffectFor(voice).Colour });
+            return WithDrumDisplay(project, d => d with { Effects = effects });
+        });
+
+    /// <summary>Shows or hides every drum effect.</summary>
+    public static IEditCommand SetEffectsVisible(bool visible) => new EditCommand(
+        visible ? "Show drum effects" : "Hide drum effects",
+        ChangeScope.Look,
+        project => project.Visualisation.Look.DrumDisplay.Visible == visible ? project : WithDrumDisplay(project, d => d with { Visible = visible }));
 
     /// <summary>Adds a hit on a voice; nothing happens if that voice already has a hit at that tick.</summary>
     public static IEditCommand AddHit(DrumVoiceId voice, Tick at, float velocity = 1f) => new EditCommand(
@@ -228,6 +278,14 @@ public static class DrumCommands
 
     private static Project WithHits(Project project, ImmutableArray<DrumHit> hits) =>
         WithDrums(project, d => d with { Hits = [.. hits.OrderBy(h => h.At).ThenBy(h => h.VoiceId.Value)] });
+
+    private static Project WithDrumDisplay(Project project, Func<DrumDisplay, DrumDisplay> change)
+    {
+        VisualLook look = project.Visualisation.Look;
+        DrumDisplay current = look.DrumDisplay with { Effects = look.DrumDisplay.Effects ?? ImmutableDictionary<DrumVoiceId, DrumEffect>.Empty };
+        DrumDisplay next = change(current);
+        return next == look.DrumDisplay ? project : project with { Visualisation = project.Visualisation with { Look = look with { DrumDisplay = next } } };
+    }
 
     private static Project WithDrums(Project project, Func<Drums, Drums> change) =>
         project with { Song = project.Song with { Drums = change(project.Song.Drums) } };

@@ -32,7 +32,8 @@ public sealed record CompiledScene(
     TempoMap TempoMap,
     BeatLineStyle? BeatLines = null,
     RulerStyle? Ruler = null,
-    ImmutableArray<RowEntry> Entries = default)
+    ImmutableArray<RowEntry> Entries = default,
+    DrumTrack? Drums = null)
 {
     /// <summary>
     /// The row the beat ruler (and the beat lines) read at a moment: the row of the syllable that most recently began
@@ -165,3 +166,31 @@ public sealed record RhymeBand(int Run, RhymeGroupId Group, SKRect Rect, SKColor
 
 /// <summary>Something the layout couldn't do well, shown to the user.</summary>
 public sealed record LayoutIssue(string Message, WordId? Word = null, SectionId? Section = null);
+
+/// <summary>
+/// The drum hits to show, in time order, with each voice's effect already resolved. <see cref="LongestLifetime"/> lets
+/// a frame find the effects still running with one range lookup.
+/// </summary>
+public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime)
+{
+    /// <summary>Index of the first event at or after <paramref name="seconds"/>.</summary>
+    public int FirstAtOrAfter(double seconds)
+    {
+        int lo = 0, hi = Events.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (Events[mid].Seconds < seconds)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        return lo;
+    }
+}
+
+/// <summary>
+/// One drum hit's effect: when it starts, the hit's song beat (for anchoring on the active row), its velocity, the
+/// voice's effect and colour, and a seed for its random variation (from the hit's id, so it's the same every time).
+/// </summary>
+public readonly record struct DrumEvent(double Seconds, double Beat, DrumHitId Hit, DrumVoiceId Voice, float Velocity, DrumEffect Effect, SKColor Colour, ulong Seed);

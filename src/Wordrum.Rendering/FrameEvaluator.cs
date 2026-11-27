@@ -20,6 +20,7 @@ public static class FrameEvaluator
         GridRect camera = scene.Camera.At(seconds);
         double scroll = scene.Camera.ActiveRowAt(seconds);
         var frame = new FrameDescription(scene.Width, scene.Height, scene.Background) { Scroll = scroll, Camera = camera, BeatWidth = scene.BeatWidth };
+        DrumEffects.Add(frame, scene, seconds); // drum effects show even before there are lyrics
         if (scene.Rows.IsDefaultOrEmpty)
             return frame;
 
