@@ -200,4 +200,27 @@ public class WorkspaceTests
         vm.Workspace.Undo();
         Assert.Equal(8, vm.BeatGrid.Sections[0].LengthBars);
     }
+
+    [Fact]
+    public async Task Saving_copies_font_files_into_the_package()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"wordrum-test-{Guid.NewGuid():N}.ttf");
+        await File.WriteAllBytesAsync(file, [1, 2, 3, 4]);
+        try
+        {
+            Project project = Wordrum.Core.Editing.StyleCommands.SetFont(default, null, file).Apply(SongWithGrid());
+            var (vm, _, storage) = await OpenAsync(project);
+
+            await vm.Workspace.SaveAsync();
+
+            FontRef font = Assert.Single(vm.Workspace.Project!.Visualisation.Look.Typography.Fonts);
+            Assert.Equal($"fonts/{Path.GetFileName(file)}", font.Path);              // now inside the package
+            Assert.Equal([1, 2, 3, 4], storage.Files[font.Path]);
+            Assert.Contains("fonts/", storage.SavedJson);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
 }

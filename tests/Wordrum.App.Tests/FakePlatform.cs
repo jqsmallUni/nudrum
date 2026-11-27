@@ -30,6 +30,11 @@ internal sealed class FakePlatform(IProjectStorage? startupProject = null) : IPl
 
     public Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName) => Task.FromResult(NewProjectTarget);
 
+    /// <summary>Projects findable by location (see <see cref="InMemoryProjectStorage.Location"/>).</summary>
+    public Dictionary<string, IProjectStorage> Projects { get; } = [];
+
+    public IProjectStorage? ProjectAt(string location) => Projects.GetValueOrDefault(location);
+
     public Task<IProjectStorage?> PickExistingProjectAsync(IStorageProvider storageProvider) => Task.FromResult<IProjectStorage?>(null);
 
     public Task<IProjectStorage?> PickVerseFileAsync(IStorageProvider storageProvider) => Task.FromResult<IProjectStorage?>(null);
@@ -103,6 +108,8 @@ internal sealed class InMemoryProjectStorage(Project project) : IProjectStorage
     public string? SavedJson { get; private set; } = ProjectSerializer.Serialize(project);
 
     public string DisplayName => "Memory";
+
+    public string? Location { get; init; }
 
     public Task<Project> LoadAsync(CancellationToken cancellationToken = default) => Task.FromResult(ProjectSerializer.Deserialize(SavedJson!));
 

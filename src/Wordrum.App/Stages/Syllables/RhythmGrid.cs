@@ -28,6 +28,7 @@ public sealed class RhythmGrid : Control
     private static readonly IBrush PlayingFill = new ImmutableSolidColorBrush(Color.Parse("#4A6AA6"));
     private static readonly IPen RestPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#3A3A3A")), 1, new ImmutableDashStyle([3, 3], 0));
     private static readonly IPen SelectedPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#D05D3F")), 2);
+    private static readonly IBrush StressBrush = new ImmutableSolidColorBrush(Color.Parse("#F2B84B"));
     private static readonly IPen FlagPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#F5A742")), 2);
     private static readonly IPen GridPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#1E1E1E")), 1);
     private static readonly IPen BarPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#333333")), 1);
@@ -174,6 +175,9 @@ public sealed class RhythmGrid : Control
                     context.DrawRectangle(null, RestPen, rect.Deflate(1), 3, 3);
                 else
                     context.FillRectangle(playing ? PlayingFill : cell.Syllable is null ? EmptyFill : SungFill, rect.Deflate(1), 3);
+                // Stressed syllables carry an amber bar along the top of their note.
+                if (cell.Stressed && firstPiece)
+                    context.FillRectangle(StressBrush, new Rect(rect.Left + 2, rect.Top + 1, Math.Max(0, rect.Width - 4), 3), 1.5f);
                 if (selected)
                     context.DrawRectangle(null, SelectedPen, rect.Deflate(1), 3, 3);
                 if (cell.Flagged && firstPiece)
@@ -284,6 +288,9 @@ public sealed class RhythmGrid : Control
                 break;
             case Key.R:
                 vm.ToggleRest();
+                break;
+            case Key.S when !ctrl:
+                vm.ToggleSelectionStress();
                 break;
             case Key.Escape:
                 vm.Select(-1, false);

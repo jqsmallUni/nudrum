@@ -2,13 +2,12 @@ using SkiaSharp;
 
 namespace Wordrum.Rendering;
 
-/// <summary>What to draw. The preview shows everything; exports can leave the ruler out.</summary>
+/// <summary>What to draw. The preview shows everything; exports can leave the background out.</summary>
 public sealed record PaintOptions
 {
     public static readonly PaintOptions Default = new();
 
     public bool Background { get; init; } = true;
-    public bool Ruler { get; init; } = true;
 }
 
 /// <summary>
@@ -17,8 +16,6 @@ public sealed record PaintOptions
 /// </summary>
 public static class FramePainter
 {
-    private static readonly SKColor RulerColour = new(0xF0, 0xEE, 0xE7);
-
     public static void Paint(SKCanvas canvas, FrameDescription frame, PaintOptions? options = null)
     {
         options ??= PaintOptions.Default;
@@ -36,13 +33,13 @@ public static class FramePainter
                 canvas.DrawRect(area, paint);
             }
 
-            if (options.Ruler)
+            if (frame.Lines.Count > 0)
             {
                 paint.Style = SKPaintStyle.Stroke;
-                foreach (RulerLine line in frame.RulerLines)
+                foreach (LineItem line in frame.Lines)
                 {
-                    paint.StrokeWidth = line.IsBar ? 2f : 1f;
-                    paint.Color = RulerColour.WithAlpha((byte)(line.Alpha * (line.IsBar ? 72 : 36)));
+                    paint.Color = line.Colour;
+                    paint.StrokeWidth = line.Thickness;
                     canvas.DrawLine(line.X, 0, line.X, frame.Height, paint);
                 }
                 paint.Style = SKPaintStyle.Fill;
@@ -78,6 +75,9 @@ public static class FramePainter
                 paint.Color = overlay.Colour.WithAlpha((byte)(overlay.Colour.Alpha * overlay.Alpha));
                 canvas.DrawRect(overlay.Rect, paint);
             }
+
+            if (frame.Ruler is { } ruler)
+                PaintRuler(canvas, ruler, paint);
         }
         finally
         {
@@ -101,5 +101,46 @@ public static class FramePainter
         Paint(canvas, frame, options);
         canvas.RestoreToCount(save);
         return matrix;
+    }
+
+    /// <summary>The beat ruler: its rounded strip, the ticks and numbers clipped to it, and the playhead with its cap.</summary>
+    private static void PaintRuler(SKCanvas canvas, RulerFrame ruler, SKPaint paint)
+    {
+        var shape = new SKRoundRect(ruler.Strip, ruler.Radius);
+        paint.Style = SKPaintStyle.Fill;
+        paint.Color = ruler.Background;
+        canvas.DrawRoundRect(shape, paint);
+
+        int save = canvas.Save();
+        canvas.ClipRoundRect(shape, antialias: true);
+        foreach (RectItem tick in ruler.Ticks)
+        {
+            paint.Color = tick.Colour;
+            canvas.DrawRect(tick.Rect, paint);
+        }
+        foreach (LabelItem label in ruler.Labels)
+        {
+            using var font = new SKFont(label.Typeface, label.Size);
+            paint.Color = label.Colour;
+            canvas.DrawText(label.Text, label.X, label.Y, font, paint);
+        }
+        if (ruler.Playhead is { } head)
+        {
+            paint.Color = head.Colour;
+            canvas.DrawRect(new SKRect(head.X - head.Width / 2, head.Top, head.X + head.Width / 2, head.Bottom), paint);
+            using var cap = new SKPath();
+            cap.MoveTo(head.X - head.CapWidth / 2, head.Top);
+            cap.LineTo(head.X + head.CapWidth / 2, head.Top);
+            cap.LineTo(head.X, head.Top + head.CapHeight);
+            cap.Close();
+            canvas.DrawPath(cap, paint);
+        }
+        canvas.RestoreToCount(save);
+
+        paint.Style = SKPaintStyle.Stroke;
+        paint.StrokeWidth = 1;
+        paint.Color = ruler.Border;
+        canvas.DrawRoundRect(shape, paint);
+        paint.Style = SKPaintStyle.Fill;
     }
 }

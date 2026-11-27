@@ -71,9 +71,6 @@ public sealed partial class ExportViewModel : ObservableObject
     private bool includeAudio = true;
 
     [ObservableProperty]
-    private bool showRuler = true;
-
-    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEdit))]
     [NotifyCanExecuteChangedFor(nameof(ExportCommand), nameof(CancelCommand), nameof(LocateFfmpegCommand))]
     private bool isExporting;
@@ -224,7 +221,7 @@ public sealed partial class ExportViewModel : ObservableObject
             FramesPerSecond = FramesPerSecond,
             Format = format.Format,
             Audio = IncludeAudio ? workspace.Audio : null,
-            Paint = PaintOptions.Default with { Ruler = ShowRuler }
+            Paint = PaintOptions.Default
         };
 
         IsExporting = true;

@@ -105,6 +105,27 @@ public class LyricsAndRhythmTests
     }
 
     [Fact]
+    public void Dragging_a_note_edge_moves_the_neighbour_that_touches_it()
+    {
+        Project project = RhythmCommands.Subdivide(0, 0, 4).Apply(Bars("one two three four", 1));   // a note per beat
+        Syllable two() => project.Song.Lyrics.AllSyllables().ElementAt(1);
+        Syllable one() => project.Song.Lyrics.AllSyllables().ElementAt(0);
+        Assert.Equal(1, RhythmCommands.NoteOf(project, two().Id));
+
+        project = RhythmCommands.MoveNoteEdge(1, start: true, Tick.FromBeats(0.5)).Apply(project);
+        Assert.Equal(Tick.FromBeats(0.5), two().Onset);
+        Assert.Equal(Tick.FromBeats(1.5), two().Duration);
+        Assert.Equal(Tick.FromBeats(0.5), one().Duration);           // the note before got shorter
+
+        project = RhythmCommands.MoveNoteEdge(1, start: false, Tick.FromBeats(2.75)).Apply(project);
+        Assert.Equal(Tick.FromBeats(2.75), two().End);
+        Assert.Equal(Tick.FromBeats(2.75), project.Song.Lyrics.AllSyllables().ElementAt(2).Onset);
+
+        project = RhythmCommands.MoveNoteEdge(1, start: true, Tick.FromBeats(-3)).Apply(project);   // can't swallow the note before
+        Assert.Equal(RhythmCommands.MinimumLength, one().Duration);
+    }
+
+    [Fact]
     public void Subdividing_splits_evenly_and_the_syllables_follow()
     {
         Project project = Bars("one two three four", 1);

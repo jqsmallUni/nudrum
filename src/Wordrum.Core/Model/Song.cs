@@ -6,31 +6,31 @@ namespace Wordrum.Core.Model;
 /// <summary>What happens in the music: the transcription. Never holds anything about how it looks.</summary>
 public sealed record Song
 {
-    public AudioSource? Audio { get; init; }
-    public TempoMap TempoMap { get; init; } = new();
-    public ImmutableArray<Section> Sections { get; init; } = [];
-    public Lyrics Lyrics { get; init; } = new();
+    public AudioSource? Audio { get; set; }
+    public TempoMap TempoMap { get; set; } = new();
+    public ImmutableArray<Section> Sections { get; set; } = [];
+    public Lyrics Lyrics { get; set; } = new();
 
     /// <summary>
     /// The written rhythm the syllables are poured into, in time order. Empty for lyrics timed some other way (the
     /// syllables then keep their own timing).
     /// </summary>
-    public ImmutableArray<RhythmNote> Rhythm { get; init; } = [];
+    public ImmutableArray<RhythmNote> Rhythm { get; set; } = [];
 
     /// <summary>This song's word fixes, keyed by <c>WordKey</c> (lower case, apostrophes kept).</summary>
-    public ImmutableDictionary<string, WordListEntry> WordList { get; init; } = ImmutableDictionary<string, WordListEntry>.Empty;
-    public ImmutableArray<RhymeGroup> Rhymes { get; init; } = [];
-    public Drums Drums { get; init; } = new();
+    public ImmutableDictionary<string, WordListEntry> WordList { get; set; } = ImmutableDictionary<string, WordListEntry>.Empty;
+    public ImmutableArray<RhymeGroup> Rhymes { get; set; } = [];
+    public Drums Drums { get; set; } = new();
 }
 
 /// <summary>The mix. <see cref="Path"/> is relative to the project folder when the audio was copied into it.</summary>
 public sealed record AudioSource
 {
-    public string Path { get; init; } = "";
-    public string ContentHash { get; init; } = "";
-    public double DurationSeconds { get; init; }
-    public int SampleRate { get; init; }
-    public Stems Stems { get; init; } = new();
+    public string Path { get; set; } = "";
+    public string ContentHash { get; set; } = "";
+    public double DurationSeconds { get; set; }
+    public int SampleRate { get; set; }
+    public Stems Stems { get; set; } = new();
 }
 
 public enum StemKind
@@ -42,8 +42,8 @@ public enum StemKind
 /// <summary>Optional separated tracks from an external separator (Docs/PLAN.md §7.1).</summary>
 public sealed record Stems
 {
-    public StemFile? Vocals { get; init; }
-    public StemFile? Drums { get; init; }
+    public StemFile? Vocals { get; set; }
+    public StemFile? Drums { get; set; }
 
     public StemFile? this[StemKind kind] => kind == StemKind.Vocals ? Vocals : Drums;
 
@@ -67,19 +67,19 @@ public enum DisplayBreak
 
 public sealed record Section
 {
-    public SectionId Id { get; init; }
-    public string Name { get; init; } = "";
-    public Tick Start { get; init; }
-    public Tick End { get; init; }
-    public DisplayBreak DisplayBreak { get; init; }
+    public SectionId Id { get; set; }
+    public string Name { get; set; } = "";
+    public Tick Start { get; set; }
+    public Tick End { get; set; }
+    public DisplayBreak DisplayBreak { get; set; }
 }
 
 /// <summary>Which syllables rhyme. How a group looks lives in <c>VisualLook</c>, so a group can guide line breaking unhighlighted.</summary>
 public sealed record RhymeGroup
 {
-    public RhymeGroupId Id { get; init; }
-    public string Name { get; init; } = "";
-    public ImmutableArray<RhymeMember> Members { get; init; } = [];
+    public RhymeGroupId Id { get; set; }
+    public string Name { get; set; } = "";
+    public ImmutableArray<RhymeMember> Members { get; set; } = [];
 }
 
 public sealed record RhymeMember(SyllableId SyllableId, Source Source = Source.Manual);

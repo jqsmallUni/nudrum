@@ -7,29 +7,21 @@ namespace Wordrum.Core.Editing;
 public static class VerseCommands
 {
     /// <summary>
-    /// Sets the words' own row mode (null: follow the song's default) and pinned row (null lets the layout choose). A
-    /// word with neither is removed from <see cref="VisualLayout.WordRows"/>, which only lists words the user changed.
+    /// Pins the words to a row (0-based, within their section), or with null unpins them so the row choice decides. A
+    /// word without a pin is removed from <see cref="VisualLayout.WordRows"/>, which only lists words the user changed.
     /// </summary>
-    public static IEditCommand SetWordRows(IReadOnlyCollection<WordId> words, RowMode? mode, int? rowChoice, string name = "Change rows") => new EditCommand(
+    public static IEditCommand SetWordRows(IReadOnlyCollection<WordId> words, int? rowChoice, string name = "Change rows") => new EditCommand(
         name,
         ChangeScope.Layout,
         project =>
         {
             ImmutableDictionary<WordId, WordRow> rows = project.Visualisation.Layout.WordRows;
             foreach (WordId word in words)
-            {
-                rows = mode is null && rowChoice is null
-                    ? rows.Remove(word)
-                    : rows.SetItem(word, new WordRow { Mode = mode, RowChoice = rowChoice });
-            }
-            return rows == project.Visualisation.Layout.WordRows
-                ? project
-                : project with { Visualisation = project.Visualisation with { Layout = project.Visualisation.Layout with { WordRows = rows } } };
+                rows = rowChoice is null ? rows.Remove(word) : rows.SetItem(word, new WordRow { RowChoice = rowChoice });
+            return WithRows(project, rows);
         });
 
-    /// <summary>
-    /// Pins each word to its own row (0-based, within its verse), keeping each word's row mode, in one undoable edit.
-    /// </summary>
+    /// <summary>Pins each word to its own row (0-based, within its section), in one undoable edit.</summary>
     public static IEditCommand SetWordRowChoices(IReadOnlyDictionary<WordId, int> rowChoices, string name = "Move rows") => new EditCommand(
         name,
         ChangeScope.Layout,
@@ -37,35 +29,20 @@ public static class VerseCommands
         {
             ImmutableDictionary<WordId, WordRow> rows = project.Visualisation.Layout.WordRows;
             foreach ((WordId word, int choice) in rowChoices)
-            {
-                WordRow current = rows.GetValueOrDefault(word) ?? new WordRow();
-                rows = rows.SetItem(word, current with { RowChoice = choice });
-            }
-            return rows == project.Visualisation.Layout.WordRows
-                ? project
-                : project with { Visualisation = project.Visualisation with { Layout = project.Visualisation.Layout with { WordRows = rows } } };
+                rows = rows.SetItem(word, new WordRow { RowChoice = choice });
+            return WithRows(project, rows);
         });
 
-    /// <summary>
-    /// Sets the row mode for every word and clears every word's own row mode and pinned row, in one undoable edit.
-    /// </summary>
-    public static IEditCommand SetRowModeForAll(RowMode mode) => new EditCommand(
-        mode == RowMode.Loop ? "All words on every row" : "All words on one row",
-        ChangeScope.Layout | ChangeScope.Look,
-        project =>
-        {
-            LyricDisplay display = project.Visualisation.Look.LyricDisplay;
-            if (display.RowMode == mode && project.Visualisation.Layout.WordRows.IsEmpty)
-                return project;
-            return project with
-            {
-                Visualisation = project.Visualisation with
-                {
-                    Layout = project.Visualisation.Layout with { WordRows = ImmutableDictionary<WordId, WordRow>.Empty },
-                    Look = project.Visualisation.Look with { LyricDisplay = display with { RowMode = mode } }
-                }
-            };
-        });
+    /// <summary>Unpins every word, in one undoable edit.</summary>
+    public static IEditCommand ClearPins() => new EditCommand(
+        "Unpin all words",
+        ChangeScope.Layout,
+        project => WithRows(project, ImmutableDictionary<WordId, WordRow>.Empty));
+
+    private static Project WithRows(Project project, ImmutableDictionary<WordId, WordRow> rows) =>
+        rows == project.Visualisation.Layout.WordRows || (rows.IsEmpty && project.Visualisation.Layout.WordRows.IsEmpty)
+            ? project
+            : project with { Visualisation = project.Visualisation with { Layout = project.Visualisation.Layout with { WordRows = rows } } };
 
     /// <summary>
     /// Puts the syllables in a rhyme group (taking them out of any other), or with null takes them out of every group.

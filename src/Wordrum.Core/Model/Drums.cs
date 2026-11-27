@@ -5,8 +5,8 @@ namespace Wordrum.Core.Model;
 
 public sealed record Drums
 {
-    public ImmutableArray<DrumVoice> Kit { get; init; } = [];
-    public ImmutableArray<DrumHit> Hits { get; init; } = [];
+    public ImmutableArray<DrumVoice> Kit { get; set; } = [];
+    public ImmutableArray<DrumHit> Hits { get; set; } = [];
 }
 
 public enum DrumKind
@@ -19,10 +19,10 @@ public enum DrumKind
 
 public sealed record DrumVoice
 {
-    public DrumVoiceId Id { get; init; }
-    public string Name { get; init; } = "";
-    public DrumKind Kind { get; init; }
-    public string Colour { get; init; } = "#FFFFFF";
+    public DrumVoiceId Id { get; set; }
+    public string Name { get; set; } = "";
+    public DrumKind Kind { get; set; }
+    public string Colour { get; set; } = "#FFFFFF";
 }
 
 /// <summary>
@@ -31,10 +31,10 @@ public sealed record DrumVoice
 /// </summary>
 public sealed record DrumHit
 {
-    public DrumHitId Id { get; init; }
-    public DrumVoiceId VoiceId { get; init; }
-    public Tick At { get; init; }
-    public float Velocity { get; init; } = 1f;
-    public double? DetectedSeconds { get; init; }
-    public Source Source { get; init; }
+    public DrumHitId Id { get; set; }
+    public DrumVoiceId VoiceId { get; set; }
+    public Tick At { get; set; }
+    public float Velocity { get; set; } = 1f;
+    public double? DetectedSeconds { get; set; }
+    public Source Source { get; set; }
 }

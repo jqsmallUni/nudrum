@@ -21,7 +21,7 @@ public class ProjectSerializerTests
         Syllable syllable = loaded.Song.Lyrics.AllSyllables().Single();
         Assert.Equal(new Tick(1440), syllable.Onset);
         Assert.Equal("AA", syllable.SoundOverride?.Nucleus);
-        Assert.Equal(RowMode.Loop, loaded.Visualisation.Layout.WordRows[new WordId(2)].Mode);
+        Assert.Equal(3, loaded.Visualisation.Layout.WordRows[new WordId(2)].RowChoice);
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public class ProjectSerializerTests
             {
                 Layout = new VisualLayout
                 {
-                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(new WordId(2), new WordRow { Mode = RowMode.Loop, RowChoice = 3 })
+                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(new WordId(2), new WordRow { RowChoice = 3 })
                 },
                 Look = new VisualLook
                 {
@@ -188,28 +188,73 @@ public class ProjectSerializerTests
     }
 
     [Fact]
-    public void Schema_4_placement_becomes_a_downbeat_in_beats()
+    public void Schema_4_ruler_becomes_the_standard_placement_regime()
     {
-        // Schema 4 stored placement as a fraction of the screen width; the screen is 4 beats, then 10 from beat 10.
-        var ruler = new RulerSettings
+        // A schema 4 project: a ruler 6 beats wide with a 4-beat loop (keyed later, which is dropped), the active row
+        // half way down, loop mode for the song, one word with only its own row mode and one with a pin.
+        string current = ProjectSerializer.Serialize(Project.CreateNew("A") with
         {
-            ScreenWidth = new ParamTrack<double> { Keys = [new Keyframe<double>(Tick.Zero, 4), new Keyframe<double>(Tick.FromBeats(10), 10)] },
-            Downbeat = new ParamTrack<double> { Keys = [new Keyframe<double>(Tick.Zero, 0.25), new Keyframe<double>(Tick.FromBeats(12), 0.5)] }
-        };
-        string json = ProjectSerializer.Serialize(Project.CreateNew("A") with
-        {
-            Visualisation = new Visualisation { Layout = new VisualLayout { Ruler = ruler } }
+            Visualisation = new Visualisation
+            {
+                Layout = new VisualLayout
+                {
+                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty
+                        .Add(new WordId(2), new WordRow { RowChoice = 0 })
+                        .Add(new WordId(3), new WordRow { RowChoice = 1 })
+                }
+            }
         });
-        json = json.Replace($"\"schemaVersion\": {ProjectSerializer.CurrentSchemaVersion}", "\"schemaVersion\": 4")
-                   .Replace("\"downbeat\":", "\"placement\":");
-        Assert.Contains("\"placement\"", json);
+        JsonObject root = JsonNode.Parse(current)!.AsObject();
+        root["schemaVersion"] = 4;
+        JsonObject layout = root["project"]!["visualisation"]!["layout"]!.AsObject();
+        layout.Remove("placement");
+        layout["ruler"] = JsonNode.Parse("""
+            {
+              "screenWidth": { "keys": [ { "at": 0, "value": 6 }, { "at": 9600, "value": 10 } ] },
+              "loopWidth": { "keys": [ { "at": 0, "value": 4 } ] },
+              "placement": { "keys": [ { "at": 0, "value": 0.25 } ] },
+              "verticalPosition": { "keys": [ { "at": 0, "value": 0.5 } ] }
+            }
+            """);
+        JsonObject wordRows = layout["wordRows"]!.AsObject();
+        string onlyMode = wordRows.First(p => p.Value!["rowChoice"]!.GetValue<int>() == 0).Key;
+        wordRows[onlyMode] = JsonNode.Parse("""{ "mode": "Loop" }""");
+        root["project"]!["visualisation"]!["look"]!["lyricDisplay"]!["rowMode"] = "Loop";
 
-        Project project = ProjectSerializer.Deserialize(json);
+        Project project = ProjectSerializer.Deserialize(root.ToJsonString());
 
-        ParamTrack<double> downbeat = project.Visualisation.Layout.Ruler.Downbeat;
-        Assert.Equal(2, downbeat.Keys.Length);
-        Assert.Equal(1, downbeat.Keys[0].Value, 6);     // 0.25 × 4 beats
-        Assert.Equal(5, downbeat.Keys[1].Value, 6);     // 0.5 × 10 beats
-        Assert.Equal(Tick.FromBeats(12), downbeat.Keys[1].At);
+        StandardRegimeSettings standard = project.Visualisation.Layout.Placement.Standard;
+        RowPattern row = Assert.Single(standard.Rows);
+        Assert.Equal((4, 4, 1), (row.Width, row.Shift, row.Repeat));   // every row starts where the last one did
+        Assert.Equal(4, standard.CameraWidth);
+        Assert.Equal((1.0, 1.0), (standard.CameraPaddingLeft, standard.CameraPaddingRight));   // (6 − 4) / 2 either side
+        Assert.Equal(0.5, standard.ActiveRowPosition);
+        Assert.Equal(RowMode.Loop, standard.RowMode);
+        Assert.Equal(new WordRow { RowChoice = 1 }, Assert.Single(project.Visualisation.Layout.WordRows).Value);
+    }
+
+    [Fact]
+    public void Settings_missing_from_an_older_file_keep_their_defaults()
+    {
+        // A file saved before these settings existed has no entry for them.
+        JsonObject root = JsonNode.Parse(ProjectSerializer.Serialize(Project.CreateNew("A")))!.AsObject();
+        JsonNode vis = root["project"]!["visualisation"]!;
+        vis["look"]!["lyricDisplay"]!.AsObject().Remove("rhymePadding");
+        vis["look"]!["lyricDisplay"]!.AsObject().Remove("rowSpacing");
+        JsonObject standard = vis["layout"]!["placement"]!["standard"]!.AsObject();
+        standard.Remove("barLineThickness");
+        standard.Remove("barLineColour");
+        standard.Remove("ruler");
+
+        Project project = ProjectSerializer.Deserialize(root.ToJsonString());
+
+        var defaults = new LyricDisplay();
+        Assert.Equal(defaults.RhymePadding, project.Visualisation.Look.LyricDisplay.RhymePadding);
+        Assert.Equal(defaults.RowSpacing, project.Visualisation.Look.LyricDisplay.RowSpacing);
+        StandardRegimeSettings loaded = project.Visualisation.Layout.Placement.Standard;
+        Assert.Equal(StandardRegimeSettings.DefaultBarLineThickness, loaded.BarLineThickness);
+        Assert.Equal(StandardRegimeSettings.DefaultBarLineColour, loaded.BarLineColour);
+        Assert.NotNull(loaded.Ruler);
+        Assert.True(loaded.Ruler.Visible);
     }
 }

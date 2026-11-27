@@ -60,8 +60,7 @@ public partial class TimelinePanel : UserControl
     {
         Timeline.Lanes.Clear();
         Timeline.Lanes.AddRange([new RulerLane(), new SectionLane(), new BeatMarkerLane()]);
-        if (ShowKeyframeLane)
-            Timeline.Lanes.Add(new KeyframeLane());
+        // Keyframes are off for now, so there is no keyframe lane; ShowKeyframeLane is kept for when they return.
         if (ShowSyllableLane)
             Timeline.Lanes.Add(new SyllableLane());
         Timeline.Lanes.AddRange([new WaveformLane(), WaveformLane.ForStem(StemKind.Vocals), WaveformLane.ForStem(StemKind.Drums)]);

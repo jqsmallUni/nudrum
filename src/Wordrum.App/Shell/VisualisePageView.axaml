@@ -7,48 +7,36 @@
              x:Class="Wordrum.App.Shell.VisualisePageView"
              x:DataType="shell:VisualisePage"
              x:CompileBindings="True">
-  <shell:InspectorPage.Styles>
-    <Style Selector="ToggleButton.key">
-      <Setter Property="Content" Value="◇" />
-      <Setter Property="Width" Value="28" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="ToolTip.Tip" Value="Add a key at the playhead's bar, so this value can change from there (click again to remove it)" />
-    </Style>
-    <Style Selector="ToggleButton.key:checked">
-      <Setter Property="Content" Value="◆" />
-      <Setter Property="Foreground" Value="#F2B84B" />
-    </Style>
-    <Style Selector="ToggleButton.key:checked /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#2A2418" />
-      <Setter Property="Foreground" Value="#F2B84B" />
-      <Setter Property="BorderBrush" Value="#6B5521" />
-    </Style>
-  </shell:InspectorPage.Styles>
   <!-- Visualise page: the verse display above the timeline, the mode's inspector on the right. -->
   <Grid x:Name="PageGrid" ColumnDefinitions="*,8,300">
     <!-- Drag the bar above the timeline to resize it; the height carries across pages. -->
     <Grid x:Name="StageGrid" RowDefinitions="*,8,260">
       <Border Classes="panel" Background="{StaticResource Bg.Stage}" Padding="16">
         <Grid RowDefinitions="Auto,*">
-          <TextBlock Classes="caption" Text="{Binding Settings.CanvasCaption}" Margin="2,0,0,8" />
+          <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+            <TextBlock Classes="caption" Text="{Binding Settings.CanvasCaption}" Margin="2,0,0,0" VerticalAlignment="Center" />
+            <!-- Full screen: hides everything but the top bar; click again (or Esc) to bring it back. -->
+            <ToggleButton Grid.Column="1" Classes="tool" IsChecked="{Binding Settings.IsFullscreen}"
+                          ToolTip.Tip="Full screen: hide everything but the top bar (Esc to leave)" AutomationProperties.Name="Full screen">
+              <controls:LucideIcon Data="{StaticResource Icon.Maximize}" />
+            </ToggleButton>
+          </Grid>
           <!-- Draws the canvas scaled to fit, letterboxed, at the playhead's time. -->
-          <controls:DisplayPreview Grid.Row="1" Engine="{Binding Display}" Selection="{Binding Selected.Selection}" />
+          <controls:DisplayPreview Grid.Row="1" Engine="{Binding Display}" Selection="{Binding Selected.Selection}"
+                                   Mode="{Binding Mode}" Notes="{Binding Selected}" />
           <TextBlock Grid.Row="1" IsVisible="{Binding !Settings.HasProject}" Classes="label"
                      HorizontalAlignment="Center" VerticalAlignment="Center"
                      Text="Create or open a project, then import a verse to see it here." />
         </Grid>
       </Border>
-      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="Transparent" Cursor="SizeNorthSouth"
+      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="Transparent" Cursor="SizeNorthSouth" IsVisible="{Binding !Settings.IsFullscreen}"
                     ToolTip.Tip="Drag to resize the timeline" />
-      <timeline:TimelinePanel Grid.Row="2" DataContext="{Binding Timeline}" ShowKeyframeLane="True" />
+      <timeline:TimelinePanel Grid.Row="2" DataContext="{Binding Timeline}" IsVisible="{Binding $parent[shell:InspectorPage].((shell:VisualisePage)DataContext).Settings.IsFullscreen, Converter={x:Static BoolConverters.Not}}" />
     </Grid>
 
-    <GridSplitter Grid.Column="1" />
+    <GridSplitter Grid.Column="1" IsVisible="{Binding !Settings.IsFullscreen}" />
 
-    <Border Grid.Column="2" Classes="panel inspector">
+    <Border Grid.Column="2" Classes="panel inspector" IsVisible="{Binding !Settings.IsFullscreen}">
       <ScrollViewer>
         <StackPanel Margin="12,8,12,12" Spacing="4">
 
@@ -58,16 +46,13 @@
             <StackPanel Spacing="6">
               <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding Selected.SelectionText}" />
               <StackPanel Spacing="6" IsVisible="{Binding Selected.HasSelection}">
-                <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto" RowSpacing="4">
-                  <TextBlock Classes="label" Text="Row mode" VerticalAlignment="Center"
-                             ToolTip.Tip="Simple: on one row. Loop: on every row where it fits." />
-                  <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.RowModes}" SelectedItem="{Binding Selected.RowMode}" />
-                  <CheckBox Grid.Row="1" Content="Pin row" IsChecked="{Binding Selected.PinRow}" VerticalAlignment="Center"
-                            ToolTip.Tip="Keep these words on this row of their verse instead of the automatic choice" />
-                  <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Selected.PinnedRow}" Minimum="1" Maximum="999" Increment="1" FormatString="0"
+                <Grid ColumnDefinitions="118,*">
+                  <CheckBox Content="Pin row" IsChecked="{Binding Selected.PinRow}" VerticalAlignment="Center"
+                            ToolTip.Tip="Keep these words on this row of their section instead of the automatic choice" />
+                  <NumericUpDown Grid.Column="1" Value="{Binding Selected.PinnedRow}" Minimum="1" Maximum="999" Increment="1" FormatString="0"
                                  IsEnabled="{Binding Selected.PinRow}" />
                 </Grid>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="4" IsVisible="{Binding Selected.IsSimple}">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
                   <Button Content="▲ Up a row" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding Selected.MoveUpCommand}"
                           ToolTip.Tip="Move the selected words to the row above, and pin them there (Up arrow)" />
                   <Button Grid.Column="1" Content="▼ Down a row" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding Selected.MoveDownCommand}"
@@ -76,6 +61,24 @@
                 <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Selected.MoveMessage}" Foreground="#E0A050"
                            IsVisible="{Binding Selected.MoveMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Selected.RowSummary}" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                  <Button Content="Split note" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding Selected.SplitNoteCommand}"
+                          ToolTip.Tip="Split the selected syllable's note in two. The lyrics follow the rhythm, so the syllables after it move along one note" />
+                  <Button Grid.Column="1" Content="Merge notes" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding Selected.MergeNotesCommand}"
+                          ToolTip.Tip="Merge the selected syllables' notes into one; the syllables after them move back" />
+                </Grid>
+                <TextBlock Classes="caption" TextWrapping="Wrap" Text="Drag the selected syllable's edges on the display to change its start and length (snaps to quarter and third beats; Shift: finer)." />
+                <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" Margin="0,4,0,0">
+                  <TextBlock Classes="label" Text="Style" VerticalAlignment="Center" ToolTip.Tip="These syllables' own style" />
+                  <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.OwnStyle}" />
+                  <!-- Hidden while phase styles are switched off (Features.PhaseStyles): a syllable has one style. -->
+                  <TextBlock Grid.Row="1" Classes="label" Text="Entrance" VerticalAlignment="Center" ToolTip.Tip="While they make their entrance (the lead-in)" IsVisible="False" />
+                  <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.OwnPreStyle}" IsVisible="False" />
+                  <TextBlock Grid.Row="2" Classes="label" Text="While sung" VerticalAlignment="Center" IsVisible="False" />
+                  <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.OwnActiveStyle}" IsVisible="False" />
+                  <TextBlock Grid.Row="3" Classes="label" Text="After" VerticalAlignment="Center" IsVisible="False" />
+                  <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.OwnPostStyle}" IsVisible="False" />
+                </Grid>
                 <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding Selected.SelectionRhyme}" Margin="0,4,0,0" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
                   <Button Content="New rhyme group" HorizontalAlignment="Stretch" Command="{Binding Selected.NewGroupCommand}"
@@ -95,6 +98,12 @@
                 <TextBlock Classes="caption" VerticalAlignment="Center" Text="{Binding Selected.Groups.Count}" />
               </StackPanel>
             </Expander.Header>
+            <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="118,*">
+              <TextBlock Classes="label" Text="Padding (% height)" VerticalAlignment="Center"
+                         ToolTip.Tip="Extra space every rhyme highlight gets around its text, as a percentage of the screen height" />
+              <NumericUpDown Grid.Column="1" Value="{Binding Settings.RhymePaddingPercent}" Minimum="0" Maximum="10" Increment="0.1" FormatString="0.##" />
+            </Grid>
             <ItemsControl ItemsSource="{Binding Selected.Groups}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="visualise:RhymeGroupItem">
@@ -114,6 +123,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </StackPanel>
           </Expander>
 
           <!-- ============ Lyrics ============ -->
@@ -121,7 +131,7 @@
             <Expander.Header><TextBlock Classes="strong" Text="Verse" /></Expander.Header>
             <StackPanel Spacing="6">
               <TextBlock Classes="label" TextWrapping="Wrap"
-                         Text="Until the Syllables stage arrives, open a verse saved by the Transcriber (.json). Its audio, beat grid, syllables and rhymes come with it; Save turns it into a Wordrum project." />
+                         Text="Open a verse saved by the Transcriber (.json): its audio, beat grid, syllables and rhymes come with it, and Save turns it into a Wordrum project. To start from lyrics instead, type them on the Syllables page." />
               <Button Content="Open verse (JSON)…" HorizontalAlignment="Stretch" Command="{Binding Settings.Workspace.OpenVerseCommand}" />
             </StackPanel>
           </Expander>
@@ -139,65 +149,218 @@
           </Expander>
 
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsLyrics}">
-            <Expander.Header><TextBlock Classes="strong" Text="Text" /></Expander.Header>
-            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
-              <TextBlock Classes="label" Text="Size (% height)" VerticalAlignment="Center" />
-              <NumericUpDown Grid.Column="1" Value="{Binding Settings.SizePercent}" Minimum="1" Maximum="40" Increment="0.5" FormatString="0.##" />
-              <TextBlock Grid.Row="1" Classes="label" Text="Colour" VerticalAlignment="Center" />
-              <controls:ColourField Grid.Row="1" Grid.Column="1" Value="{Binding Settings.TextColour}" />
-              <TextBlock Grid.Row="2" Classes="label" Text="Axis fitting" VerticalAlignment="Center" />
-              <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding Settings.AxisFitting}" />
-              <TextBlock Grid.Row="3" Classes="label" Text="Max weight" VerticalAlignment="Center" />
-              <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Settings.Weight}" Minimum="100" Maximum="1000" Increment="50" FormatString="0" IsEnabled="{Binding Settings.AxisFitting}" />
-              <TextBlock Grid.Row="4" Classes="label" Text="Fit curve" VerticalAlignment="Center" />
-              <NumericUpDown Grid.Row="4" Grid.Column="1" Value="{Binding Settings.FitCurve}" Minimum="0.1" Maximum="5" Increment="0.05" FormatString="0.##" IsEnabled="{Binding Settings.AxisFitting}" />
-              <TextBlock Grid.Row="5" Classes="label" Text="Max stretch" VerticalAlignment="Center" />
-              <NumericUpDown Grid.Row="5" Grid.Column="1" Value="{Binding Settings.MaxStretch}" Minimum="0.5" Maximum="4" Increment="0.05" FormatString="0.##" />
-              <TextBlock Grid.Row="6" Classes="label" Text="Word gap (beats)" VerticalAlignment="Center" />
-              <NumericUpDown Grid.Row="6" Grid.Column="1" Value="{Binding Settings.WordGapBeats}" Minimum="0" Maximum="1" Increment="0.01" FormatString="0.##" />
-            </Grid>
+            <Expander.Header>
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Classes="strong" Text="Styles" />
+                <TextBlock Classes="caption" VerticalAlignment="Center" Text="{Binding Styles.Styles.Count}" />
+              </StackPanel>
+            </Expander.Header>
+            <StackPanel Spacing="6">
+              <ItemsControl ItemsSource="{Binding Styles.Styles}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="visualise:StyleItem">
+                    <Border BorderBrush="#2A2A2A" BorderThickness="0,0,0,1" Padding="0,6">
+                      <Grid ColumnDefinitions="118,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="4">
+                        <TextBox Grid.ColumnSpan="2" Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MinHeight="26" Padding="6,2" FontWeight="SemiBold" />
+                        <Button Grid.Column="2" Classes="icon" Content="✕" Command="{Binding DeleteCommand}" IsVisible="{Binding CanDelete}" ToolTip.Tip="Delete this style" />
+                        <TextBlock Grid.Row="1" Classes="label" Text="Font" VerticalAlignment="Center" />
+                        <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" MaxDropDownHeight="360"
+                                  ItemsSource="{Binding $parent[ItemsControl].((shell:VisualisePage)DataContext).Styles.Fonts}" SelectedItem="{Binding Font}">
+                          <!-- Each family's name is drawn in that family, so the list previews the fonts. -->
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                              <TextBlock Text="{Binding}" FontSize="15" FontFamily="{Binding Converter={x:Static controls:FontPreviewConverter.Instance}}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Row="1" Grid.Column="2" Classes="icon" Content="…" Command="{Binding PickFontFileCommand}" ToolTip.Tip="Use a font file (.ttf or .otf)" />
+                        <TextBlock Grid.Row="2" Classes="label" Text="Size (% height)" VerticalAlignment="Center" />
+                        <NumericUpDown Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Value="{Binding SizePercent}" Minimum="1" Maximum="40" Increment="0.5" FormatString="0.##" />
+                        <TextBlock Grid.Row="3" Classes="label" Text="Colour" VerticalAlignment="Center" />
+                        <controls:ColourField Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Value="{Binding Colour}" />
+                        <TextBlock Grid.Row="4" Classes="label" Text="Axis fitting" VerticalAlignment="Center"
+                                   ToolTip.Tip="Fit syllables to their slots with the font's weight and width axes as well as stretching (variable fonts)" />
+                        <CheckBox Grid.Row="4" Grid.Column="1" IsChecked="{Binding AxisFitting}" />
+                        <TextBlock Grid.Row="5" Classes="label" Text="Weight" VerticalAlignment="Center" ToolTip.Tip="The heaviest weight axis fitting uses" />
+                        <NumericUpDown Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" Value="{Binding Weight}" Minimum="100" Maximum="1000" Increment="50" FormatString="0" />
+                        <TextBlock Grid.Row="6" Classes="label" Text="Fitting curve" VerticalAlignment="Center" ToolTip.Tip="Higher moves to heavy and narrow sooner" />
+                        <NumericUpDown Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Value="{Binding FitCurve}" Minimum="0.2" Maximum="5" Increment="0.05" FormatString="0.##" />
+                        <TextBlock Grid.Row="7" Classes="label" Text="Max stretch" VerticalAlignment="Center" ToolTip.Tip="The most a word's last syllable is stretched to fill its slot" />
+                        <NumericUpDown Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Value="{Binding MaxStretch}" Minimum="0.5" Maximum="4" Increment="0.05" FormatString="0.##" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Content="New style" HorizontalAlignment="Stretch" Command="{Binding Styles.AddStyleCommand}"
+                      ToolTip.Tip="Add a style (a copy of the last one) to use for stressed syllables or selected syllables" />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsLyrics}">
+            <Expander.Header><TextBlock Classes="strong" Text="Stressed syllables" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+                <!-- Hidden while phase styles are switched off (Features.PhaseStyles): a syllable has one style. -->
+                <TextBlock Classes="label" Text="Entrance" VerticalAlignment="Center" ToolTip.Tip="Every syllable's style while it makes its entrance (the lead-in)" IsVisible="False" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Styles.Choices}" SelectedItem="{Binding Styles.PreStyle}" IsVisible="False" />
+                <TextBlock Grid.Row="1" Classes="label" Text="While sung" VerticalAlignment="Center" ToolTip.Tip="Every syllable's style while it's sung" IsVisible="False" />
+                <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Styles.Choices}" SelectedItem="{Binding Styles.ActiveStyle}" IsVisible="False" />
+                <TextBlock Grid.Row="2" Classes="label" Text="After" VerticalAlignment="Center" ToolTip.Tip="Every syllable's style once it has been sung" IsVisible="False" />
+                <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Styles.Choices}" SelectedItem="{Binding Styles.PostStyle}" IsVisible="False" />
+                <TextBlock Grid.Row="3" Classes="label" Text="Stressed" VerticalAlignment="Center" ToolTip.Tip="The style of stressed syllables (from their pronunciation on the Syllables page)" />
+                <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Styles.Choices}" SelectedItem="{Binding Styles.StressedStyle}" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="A syllable's own style (Selection) comes first, then the stressed style for stressed syllables, then the base style. Each syllable keeps its slot whatever its style." />
+            </StackPanel>
           </Expander>
 
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsLyrics}">
             <Expander.Header><TextBlock Classes="strong" Text="Rows" /></Expander.Header>
             <StackPanel Spacing="6">
-            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto" RowSpacing="4">
-              <TextBlock Classes="label" Text="Row mode" VerticalAlignment="Center"
-                         ToolTip.Tip="For every word without its own setting. Simple: on one row. Loop: on every row where it fits." />
-              <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Settings.RowModes}" SelectedItem="{Binding Settings.RowMode}" />
-              <Button Grid.Row="1" Grid.ColumnSpan="2" Content="Apply to all words" HorizontalAlignment="Stretch" Command="{Binding Settings.ApplyRowModeToAllCommand}"
-                      ToolTip.Tip="Use this row mode for every word, clearing words' own row modes and pinned rows" />
-            </Grid>
-            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Settings.WordOverridesText}" />
-            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Settings.PinnedWordsText}" />
+            <Button Content="Unpin all words" HorizontalAlignment="Stretch" Command="{Binding Settings.ClearPinsCommand}"
+                    ToolTip.Tip="Let the row choice place every word again" />
+            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
               <TextBlock Classes="label" Text="Spacing (% height)" VerticalAlignment="Center" />
               <NumericUpDown Grid.Column="1" Value="{Binding Settings.RowSpacingPercent}" Minimum="1" Maximum="50" Increment="0.5" FormatString="0.##" />
               <TextBlock Grid.Row="1" Classes="label" Text="Rows kept" VerticalAlignment="Center" />
               <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.HistoryRows}" Minimum="1" Maximum="20" Increment="1" FormatString="0" />
               <TextBlock Grid.Row="2" Classes="label" Text="Scroll (beats)" VerticalAlignment="Center" />
               <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.ScrollEaseBeats}" Minimum="0" Maximum="8" Increment="0.25" FormatString="0.##" />
+              <TextBlock Grid.Row="3" Classes="label" Text="Word gap (beats)" VerticalAlignment="Center" ToolTip.Tip="Space left after each word's last syllable" />
+              <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Settings.WordGapBeats}" Minimum="0" Maximum="1" Increment="0.01" FormatString="0.##" />
+              <TextBlock Grid.Row="4" Classes="label" Text="Show slide" VerticalAlignment="Center"
+                         ToolTip.Tip="Draw each syllable where it's sung (its beat plus its slide, set on the Syllables page) instead of on the beat grid, like the Transcriber's View mode" />
+              <CheckBox Grid.Row="4" Grid.Column="1" IsChecked="{Binding Settings.ShowSlide}" />
             </Grid>
             </StackPanel>
           </Expander>
 
-          <!-- ============ Ruler ============ -->
-          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsRuler}">
-            <Expander.Header><TextBlock Classes="strong" Text="Ruler" /></Expander.Header>
-            <Grid ColumnDefinitions="118,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="4">
-              <TextBlock Classes="label" Text="Screen (beats)" VerticalAlignment="Center" ToolTip.Tip="How many beats span the screen width (S)" />
-              <NumericUpDown Grid.Column="1" Value="{Binding Settings.ScreenWidth}" Minimum="1" Maximum="64" Increment="1" FormatString="0.##" />
-              <ToggleButton Grid.Column="2" Classes="key" IsChecked="{Binding Settings.ScreenWidthKeyed, Mode=OneWay}" Command="{Binding Settings.ToggleKeyCommand}" CommandParameter="ScreenWidth" />
-              <TextBlock Grid.Row="1" Classes="label" Text="Loop (beats)" VerticalAlignment="Center" ToolTip.Tip="How many beats earlier each row above is (L)" />
-              <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.LoopWidth}" Minimum="0.5" Maximum="64" Increment="1" FormatString="0.##" />
-              <ToggleButton Grid.Row="1" Grid.Column="2" Classes="key" IsChecked="{Binding Settings.LoopWidthKeyed, Mode=OneWay}" Command="{Binding Settings.ToggleKeyCommand}" CommandParameter="LoopWidth" />
-              <TextBlock Grid.Row="2" Classes="label" Text="Downbeat (beats)" VerticalAlignment="Center" ToolTip.Tip="Where each row's loop starts: beat-widths from the left edge of the screen, from 0 to the screen width" />
-              <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.DownbeatBeats}" Minimum="0" Maximum="{Binding Settings.ScreenWidth}" Increment="0.125" FormatString="0.###" />
-              <ToggleButton Grid.Row="2" Grid.Column="2" Classes="key" IsChecked="{Binding Settings.DownbeatKeyed, Mode=OneWay}" Command="{Binding Settings.ToggleKeyCommand}" CommandParameter="Downbeat" />
-              <TextBlock Grid.Row="3" Classes="label" Text="Height (%)" VerticalAlignment="Center" ToolTip.Tip="Where the active row sits down the screen" />
-              <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Settings.VerticalPercent}" Minimum="0" Maximum="100" Increment="2.5" FormatString="0.##" />
-              <ToggleButton Grid.Row="3" Grid.Column="2" Classes="key" IsChecked="{Binding Settings.VerticalKeyed, Mode=OneWay}" Command="{Binding Settings.ToggleKeyCommand}" CommandParameter="VerticalPosition" />
-              <TextBlock Grid.Row="4" Grid.ColumnSpan="3" Classes="caption" TextWrapping="Wrap" Margin="0,4,0,0" Text="{Binding Settings.KeyBarText}" />
-            </Grid>
+          <!-- ============ Placement ============ -->
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsPlacement}">
+            <Expander.Header><TextBlock Classes="strong" Text="Placement" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="118,*">
+                <TextBlock Classes="label" Text="Regime" VerticalAlignment="Center" ToolTip.Tip="How lyrics are placed on screen and how the camera moves" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Settings.Regimes}" SelectedItem="{Binding Settings.Regime}" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Standard: rows of beats stacked down the screen. Each row starts its shift in beats left of where the row before ended, so with width = shift every row lines up." />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsPlacement}">
+            <Expander.Header><TextBlock Classes="strong" Text="Rows" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="66,*,*,*,28" ColumnSpacing="4">
+                <TextBlock Grid.Column="1" Classes="caption" Text="Width" ToolTip.Tip="How many beats the row holds" />
+                <TextBlock Grid.Column="2" Classes="caption" Text="Shift" ToolTip.Tip="How many beats left of the previous row's end this row starts" />
+                <TextBlock Grid.Column="3" Classes="caption" Text="Repeat" ToolTip.Tip="How many rows in a row use this layout" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Settings.RowPatterns}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="visualise:RowPatternItem">
+                    <Grid ColumnDefinitions="66,*,*,*,28" ColumnSpacing="4">
+                      <TextBlock Classes="label" Text="{Binding Label}" VerticalAlignment="Center" />
+                      <NumericUpDown Grid.Column="1" Value="{Binding Width}" Minimum="0.25" Maximum="64" Increment="0.25" FormatString="0.##" ShowButtonSpinner="False" />
+                      <NumericUpDown Grid.Column="2" Value="{Binding Shift}" Minimum="-64" Maximum="64" Increment="0.25" FormatString="0.##" ShowButtonSpinner="False" />
+                      <NumericUpDown Grid.Column="3" Value="{Binding Repeat}" Minimum="1" Maximum="999" Increment="1" FormatString="0" ShowButtonSpinner="False" />
+                      <Button Grid.Column="4" Content="✕" Padding="0" Width="28" HorizontalContentAlignment="Center" Command="{Binding RemoveCommand}"
+                              IsEnabled="{Binding CanRemove}" ToolTip.Tip="Remove this row layout" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Content="Add row layout" HorizontalAlignment="Stretch" Command="{Binding Settings.AddRowPatternCommand}" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="The last layout repeats for every row after it." />
+              <Grid ColumnDefinitions="118,*" Margin="0,4,0,0">
+                <TextBlock Classes="label" Text="Row mode" VerticalAlignment="Center"
+                           ToolTip.Tip="Simple: each word on one row. Loop: each word also on every other row it reaches." />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Settings.RowModes}" SelectedItem="{Binding Settings.RowMode}" />
+              </Grid>
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsPlacement}">
+            <Expander.Header><TextBlock Classes="strong" Text="Camera" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+                <TextBlock Classes="label" Text="Width (beats)" VerticalAlignment="Center" ToolTip.Tip="How many beats of a row the camera keeps in view" />
+                <NumericUpDown Grid.Column="1" Value="{Binding Settings.CameraWidth}" Minimum="0.25" Maximum="64" Increment="0.5" FormatString="0.##" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Left pad (beats)" VerticalAlignment="Center" ToolTip.Tip="Extra beats the camera shows left of its width" />
+                <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.CameraPaddingLeft}" Minimum="0" Maximum="16" Increment="0.25" FormatString="0.##" />
+                <TextBlock Grid.Row="2" Classes="label" Text="Right pad (beats)" VerticalAlignment="Center" ToolTip.Tip="Extra beats the camera shows right of its width" />
+                <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.CameraPaddingRight}" Minimum="0" Maximum="16" Increment="0.25" FormatString="0.##" />
+                <TextBlock Grid.Row="3" Classes="label" Text="Active row (%)" VerticalAlignment="Center" ToolTip.Tip="Where the active row sits down the screen" />
+                <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Settings.ActiveRowPercent}" Minimum="0" Maximum="100" Increment="2.5" FormatString="0.##" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="The camera follows the rows alone: it scrolls down to each row as its beats come, and moves sideways only when a row's beat would be out of view." />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsPlacement}">
+            <Expander.Header><TextBlock Classes="strong" Text="Beat lines" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+                <TextBlock Classes="label" Text="Colour" VerticalAlignment="Center" ToolTip.Tip="The colour of the beat lines; #AARRGGBB makes them see-through" />
+                <controls:ColourField Grid.Column="1" Value="{Binding Settings.BeatLineColour}" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Thickness (px)" VerticalAlignment="Center" ToolTip.Tip="In pixels of the canvas; 0 hides the lines" />
+                <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.BeatLineThickness}" Minimum="0" Maximum="40" Increment="0.5" FormatString="0.##" />
+                <TextBlock Grid.Row="2" Classes="label" Text="Downbeats" VerticalAlignment="Center" ToolTip.Tip="The colour of the bolder line on each bar's 1" />
+                <controls:ColourField Grid.Row="2" Grid.Column="1" Value="{Binding Settings.BarLineColour}" />
+                <TextBlock Grid.Row="3" Classes="label" Text="Downbeat (px)" VerticalAlignment="Center" ToolTip.Tip="How thick the line on each bar's 1 is, in pixels of the canvas; 0 draws it like the other beats" />
+                <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding Settings.BarLineThickness}" Minimum="0" Maximum="40" Increment="0.5" FormatString="0.##" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="A line at every beat of the active row behind the text, bolder on each bar's 1, within the camera's width (none in the padding). With whole-beat widths and shifts every row lines up on them." />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsPlacement}">
+            <Expander.Header><TextBlock Classes="strong" Text="Beat ruler" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <CheckBox Content="Show the beat ruler" IsChecked="{Binding Settings.RulerVisible}"
+                        ToolTip.Tip="A strip along the bottom with the active row's beats (numbered) and syllables (tall ticks for stressed ones)" />
+              <CheckBox Content="Bar numbers on downbeats" IsChecked="{Binding Settings.RulerBarNumbers}" IsEnabled="{Binding Settings.RulerVisible}"
+                        ToolTip.Tip="Label each bar's downbeat with the bar's number; off, it's labelled 1 like the beat it is" />
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Settings.RulerVisible}">
+                <TextBlock Classes="label" Text="Height (%)" VerticalAlignment="Center" ToolTip.Tip="The strip's height, in percent of the screen height" />
+                <NumericUpDown Grid.Column="1" Value="{Binding Settings.RulerHeightPercent}" Minimum="1" Maximum="40" Increment="0.5" FormatString="0.##" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Bottom gap (%)" VerticalAlignment="Center" ToolTip.Tip="Space below the strip, in percent of the screen height" />
+                <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Settings.RulerBottomPercent}" Minimum="0" Maximum="80" Increment="0.5" FormatString="0.##" />
+                <TextBlock Grid.Row="2" Classes="label" Text="Side gap (%)" VerticalAlignment="Center" ToolTip.Tip="Space either side of the strip, in percent of the screen height" />
+                <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Settings.RulerSidePercent}" Minimum="0" Maximum="80" Increment="0.5" FormatString="0.##" />
+              </Grid>
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Settings.RulerVisible}">
+                <TextBlock Grid.Row="0" Classes="label" Text="Background" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="0" Grid.Column="1" Value="{Binding Settings.RulerBackground}" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Border" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="1" Grid.Column="1" Value="{Binding Settings.RulerBorder}" />
+                <TextBlock Grid.Row="2" Classes="label" Text="Bar lines" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="2" Grid.Column="1" Value="{Binding Settings.RulerBarLine}" />
+                <TextBlock Grid.Row="3" Classes="label" Text="Beat ticks" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="3" Grid.Column="1" Value="{Binding Settings.RulerBeatLine}" />
+                <TextBlock Grid.Row="4" Classes="label" Text="Off-beat ticks" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="4" Grid.Column="1" Value="{Binding Settings.RulerOffbeatLine}" />
+                <TextBlock Grid.Row="5" Classes="label" Text="Bar numbers" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="5" Grid.Column="1" Value="{Binding Settings.RulerBarLabel}" />
+                <TextBlock Grid.Row="6" Classes="label" Text="Beat numbers" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="6" Grid.Column="1" Value="{Binding Settings.RulerBeatLabel}" />
+                <TextBlock Grid.Row="7" Classes="label" Text="Stressed" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="7" Grid.Column="1" Value="{Binding Settings.RulerStressed}" />
+                <TextBlock Grid.Row="8" Classes="label" Text="Unstressed" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="8" Grid.Column="1" Value="{Binding Settings.RulerUnstressed}" />
+                <TextBlock Grid.Row="9" Classes="label" Text="Playhead" VerticalAlignment="Center" />
+                <controls:ColourField Grid.Row="9" Grid.Column="1" Value="{Binding Settings.RulerPlayhead}" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="The ruler reads the active row: its beats sit under the beat lines, numbered by their place in the bar (or the bar's number on each downbeat), and its syllables rise from the bottom, stressed ones twice as tall." />
+            </StackPanel>
           </Expander>
 
           <!-- ============ Background ============ -->
@@ -218,10 +381,28 @@
             </Grid>
           </Expander>
 
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsBackground}">
+            <Expander.Header><TextBlock Classes="strong" Text="Variants" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Settings.VariantText}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Settings.VariantShapes}" SelectedItem="{Binding Settings.VariantShape}"
+                          PlaceholderText="9:16  (1080×1920)" />
+                <Button Grid.Column="1" Content="Create variant…" Command="{Binding Settings.CreateVariantCommand}"
+                        ToolTip.Tip="Save a copy of this project for the chosen shape: same song and look, a layout of its own" />
+              </Grid>
+              <StackPanel Spacing="4" IsVisible="{Binding Settings.IsVariant}">
+                <CheckBox Content="Include the look (styles, transitions, rhyme colours)" IsChecked="{Binding Settings.PullIncludesLook}" />
+                <Button Content="Pull changes from source" HorizontalAlignment="Stretch" Command="{Binding Settings.PullFromSourceCommand}"
+                        ToolTip.Tip="Copy the source project's song (beat grid, lyrics, rhythm, rhymes) into this variant, keeping this variant's layout. Undo undoes it." />
+              </StackPanel>
+            </StackPanel>
+          </Expander>
+
           <!-- ============ Export ============ -->
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsExport}">
             <Expander.Header><TextBlock Classes="strong" Text="Video" /></Expander.Header>
-            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Export.CanEdit}">
+            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Export.CanEdit}">
               <TextBlock Classes="label" Text="Range" VerticalAlignment="Center" />
               <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Ranges}" SelectedItem="{Binding Export.SelectedRange}" />
               <TextBlock Grid.Row="1" Classes="label" Text="Start (s)" VerticalAlignment="Center" />
@@ -237,8 +418,6 @@
               <ComboBox Grid.Row="6" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Formats}" SelectedItem="{Binding Export.SelectedFormat}" />
               <TextBlock Grid.Row="7" Classes="label" Text="Audio" VerticalAlignment="Center" />
               <CheckBox Grid.Row="7" Grid.Column="1" IsChecked="{Binding Export.IncludeAudio}" IsEnabled="{Binding Export.HasAudio}" Content="Include the song" />
-              <TextBlock Grid.Row="8" Classes="label" Text="Ruler lines" VerticalAlignment="Center" />
-              <CheckBox Grid.Row="8" Grid.Column="1" IsChecked="{Binding Export.ShowRuler}" Content="Draw beat lines" />
             </Grid>
           </Expander>
 

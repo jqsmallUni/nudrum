@@ -49,7 +49,8 @@ public sealed record FlaggedWord(string Word, string Problem, SyllableId FirstSy
 }
 
 /// <summary>One note of the rhythm as the grid draws it: its syllable (if sung and filled), and whether it is selected.</summary>
-public sealed record RhythmCell(int Index, RhythmNote Note, Syllable? Syllable, bool Flagged);
+/// <param name="Stressed">The syllable is stressed (its own correction, else its pronunciation).</param>
+public sealed record RhythmCell(int Index, RhythmNote Note, Syllable? Syllable, bool Flagged, bool Stressed = false);
 
 /// <summary>
 /// The Syllables page (Docs/PLAN.md §8, Lyrics and Alignment): the lyrics as text, the Transcriber-style rhythm the
@@ -66,9 +67,9 @@ public sealed partial class SyllablesViewModel : ObservableObject
     private string lyricsText = "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelection), nameof(SelectionText), nameof(SlideText), nameof(SelectedSyllable), nameof(SelectedWord))]
+    [NotifyPropertyChangedFor(nameof(HasSelection), nameof(SelectionText), nameof(SlideText), nameof(SelectedSyllable), nameof(SelectedWord), nameof(SelectionStressed))]
     [NotifyCanExecuteChangedFor(nameof(SplitCommand), nameof(ToggleRestCommand), nameof(NudgeCommand), nameof(InterpolateCommand),
-        nameof(CopyPreviousCommand), nameof(ResetSlideCommand))]
+        nameof(CopyPreviousCommand), nameof(ResetSlideCommand), nameof(ToggleSelectionStressCommand))]
     private (int First, int Last)? selection;
 
     [ObservableProperty]
@@ -190,6 +191,41 @@ public sealed partial class SyllablesViewModel : ObservableObject
     }
 
     private bool CanEditSelection() => Selection is not null;
+
+    // ---------- Stress ----------
+
+    /// <summary>A syllable's stress: its own correction if it has one, else how its word is pronounced.</summary>
+    private int StressOf(Syllable syllable) =>
+        syllable.SoundOverride?.Stress ?? (readings.TryGetValue(syllable.Id, out var r) && r.Index < r.Reading.Syllables.Length ? r.Reading.Syllables[r.Index].Sound.Stress : 0);
+
+    /// <summary>The sung syllables of the selected notes.</summary>
+    private IReadOnlyList<Syllable> SelectedSyllables =>
+        Selection is { } s ? [.. Cells.Skip(s.First).Take(s.Last - s.First + 1).Select(c => c.Syllable).OfType<Syllable>()] : [];
+
+    /// <summary>True when every selected syllable is stressed (the Stressed button shows pressed).</summary>
+    public bool SelectionStressed => SelectedSyllables is { Count: > 0 } selected && selected.All(x => StressOf(x) > 0);
+
+    /// <summary>
+    /// Stresses the selected syllables, or unstresses them when they're all stressed already (S). Each change is the
+    /// syllable's own correction, kept only where it differs from how the word is pronounced. One undoable edit.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanEditSelection))]
+    public void ToggleSelectionStress()
+    {
+        IReadOnlyList<Syllable> selected = SelectedSyllables;
+        if (selected.Count == 0)
+            return;
+        int stress = SelectionStressed ? 0 : 1;
+        var changes = new Dictionary<SyllableId, SyllableSoundOverride?>();
+        foreach (Syllable syllable in selected)
+        {
+            int pronounced = readings.TryGetValue(syllable.Id, out var r) && r.Index < r.Reading.Syllables.Length ? r.Reading.Syllables[r.Index].Sound.Stress : 0;
+            SyllableSoundOverride sound = (syllable.SoundOverride ?? new SyllableSoundOverride()) with { Stress = (stress > 0) == (pronounced > 0) ? null : stress };
+            changes[syllable.Id] = sound is { Onset: null, Nucleus: null, Coda: null, Stress: null } ? null : sound;
+        }
+        workspace.Execute(LyricsCommands.SetSoundOverrides(changes, stress > 0 ? "Stress syllables" : "Unstress syllables"));
+        LoadDraft();
+    }
 
     /// <summary>2–9 splits the selection into that many equal notes; 1 merges it into one.</summary>
     [RelayCommand(CanExecute = nameof(CanEditSelection))]
@@ -530,9 +566,11 @@ public sealed partial class SyllablesViewModel : ObservableObject
             Syllable? syllable = !rhythm[i].IsRest && k < syllables.Length ? syllables[k] : null;
             if (!rhythm[i].IsRest)
                 k++;
-            cells.Add(new RhythmCell(i, rhythm[i], syllable, syllable is not null && readings.TryGetValue(syllable.Id, out var r) && r.Reading.IsFlagged));
+            cells.Add(new RhythmCell(i, rhythm[i], syllable, syllable is not null && readings.TryGetValue(syllable.Id, out var r) && r.Reading.IsFlagged,
+                syllable is not null && StressOf(syllable) > 0));
         }
         Cells = cells;
+        OnPropertyChanged(nameof(SelectionStressed));
         if (Selection is { } s && s.Last >= cells.Count)
             Selection = cells.Count == 0 ? null : (Math.Min(s.First, cells.Count - 1), cells.Count - 1);
         UnplacedCount = syllables.Count(x => !x.IsPlaced);

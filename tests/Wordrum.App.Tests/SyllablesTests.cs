@@ -51,6 +51,39 @@ public class SyllablesTests
     }
 
     [Fact]
+    public async Task The_stressed_button_toggles_the_selected_syllables_stress()
+    {
+        var (vm, _) = await OpenAsync(NewSong());
+        SyllablesViewModel s = vm.Syllables;
+        s.LyricsText = "When opportunity knocks";
+        s.Select(0, extend: false);
+        s.Split(4);
+        s.Select(4, extend: false);
+        s.Split(3);
+
+        // "op-por-tu-ni-ty": the dictionary stresses "tu" (and lightly "op"); "por" and "ni" are unstressed.
+        Assert.True(s.Cells[3].Stressed);                       // tu
+        Assert.False(s.Cells[2].Stressed);                      // por
+        s.Select(2, extend: false);
+        Assert.False(s.SelectionStressed);
+
+        s.ToggleSelectionStressCommand.Execute(null);           // por: stressed now, as its own correction
+        Assert.True(s.Cells[2].Stressed);
+        Assert.True(s.SelectionStressed);
+        Assert.Equal(1, vm.Workspace.Project!.Song.Lyrics.AllSyllables().ElementAt(2).SoundOverride?.Stress);
+
+        s.Select(2, extend: false);
+        s.Select(3, extend: true);                              // por and tu, both stressed: the button unstresses both
+        s.ToggleSelectionStressCommand.Execute(null);
+        Assert.False(s.Cells[2].Stressed);
+        Assert.False(s.Cells[3].Stressed);
+        Assert.Null(vm.Workspace.Project!.Song.Lyrics.AllSyllables().ElementAt(2).SoundOverride);   // back to the dictionary, no correction left
+
+        vm.Workspace.Undo();
+        Assert.True(s.Cells[3].Stressed);
+    }
+
+    [Fact]
     public async Task Nudging_converts_milliseconds_at_the_tempo_and_shows_in_the_display()
     {
         var (vm, _) = await OpenAsync(NewSong());

@@ -105,12 +105,18 @@ public class FrameEvaluatorTests : IDisposable
                 },
                 Layout = project.Visualisation.Layout with
                 {
-                    Ruler = new RulerSettings
+                    // Rows of 4 beats that line up, a camera 4 beats wide with 2 beats of padding either side (8 beats
+                    // across, 240 px each, the downbeat 2 beats in), and the active row half way down.
+                    Placement = new PlacementSettings
                     {
-                        ScreenWidth = ParamTrack<double>.Constant(8),
-                        LoopWidth = ParamTrack<double>.Constant(4),
-                        Downbeat = ParamTrack<double>.Constant(2),        // a quarter of 8 beats
-                        VerticalPosition = ParamTrack<double>.Constant(0.5)
+                        Standard = new StandardRegimeSettings
+                        {
+                            Rows = [new RowPattern { Width = 4, Shift = 4 }],
+                            CameraWidth = 4,
+                            CameraPaddingLeft = 2,
+                            CameraPaddingRight = 2,
+                            ActiveRowPosition = 0.5
+                        }
                     }
                 }
             }
@@ -134,7 +140,7 @@ public class FrameEvaluatorTests : IDisposable
     }
 
     [Fact]
-    public void The_active_row_sits_on_the_ruler_and_older_rows_move_up()
+    public void The_active_row_sits_at_its_height_and_older_rows_move_up()
     {
         CompiledScene scene = Compile();
 
@@ -146,7 +152,101 @@ public class FrameEvaluatorTests : IDisposable
         GlyphItem round = later.Glyphs.Single(g => g.Syllable == scene.Runs[4].Syllable);
         Assert.Equal(540, round.Y, 3);
         Assert.Equal(540 - 2 * scene.RowSpacing, back.Y, 3);                       // two rows up
-        Assert.Equal(1920 * 0.25f + scene.Runs[0].OffsetX, back.X, 3);             // beats line up under the placement
+        Assert.Equal(2 * 240 + scene.Runs[0].X, back.X, 3);                       // the camera's left edge is 2 beats before x 0
+    }
+
+    [Fact]
+    public void Beat_lines_mark_every_beat_the_camera_shows()
+    {
+        CompiledScene scene = Compile();
+
+        // The camera shows 8 beats (4 plus 2 either side), from x −2: lines at x −2 … 6, 240 px apart.
+        FrameDescription frame = FrameEvaluator.Evaluate(scene, 3 * Beat);
+        // Only within the camera's own 4 beats (x 480–1440); none in the 2 beats of padding either side.
+        Assert.Equal([480f, 720, 960, 1200, 1440], frame.Lines.Select(l => l.X));
+
+        // Each bar's 1 gets the bolder downbeat line; the other beats the plain one.
+        CompiledRow row = scene.Rows[scene.RulerRowAt(3 * Beat, 0)];
+        foreach (LineItem drawn in frame.Lines)
+        {
+            double beat = row.BeatAt(drawn.X / scene.BeatWidth + frame.Camera.X);
+            bool downbeat = scene.TempoMap.BarAt(Wordrum.Core.Time.Tick.FromBeats(Math.Round(beat))).BeatInBar == 0;
+            Assert.Equal(downbeat ? StandardRegimeSettings.DefaultBarLineThickness : StandardRegimeSettings.DefaultBeatLineThickness, drawn.Thickness);
+        }
+        Assert.Contains(frame.Lines, l => l.Thickness == StandardRegimeSettings.DefaultBarLineThickness);
+
+        CompiledScene thick = Compile(p => p with
+        {
+            Visualisation = p.Visualisation with
+            {
+                Layout = p.Visualisation.Layout with
+                {
+                    Placement = p.Visualisation.Layout.Placement with
+                    {
+                        Standard = p.Visualisation.Layout.Placement.Standard with { BeatLineColour = "#FF0000", BeatLineThickness = 5, BarLineThickness = 0 }
+                    }
+                }
+            }
+        });
+        LineItem line = FrameEvaluator.Evaluate(thick, 3 * Beat).Lines[0];
+        Assert.Equal((SKColors.Red, 5f), (line.Colour, line.Thickness));
+
+        CompiledScene none = Compile(p => p with
+        {
+            Visualisation = p.Visualisation with
+            {
+                Layout = p.Visualisation.Layout with
+                {
+                    Placement = p.Visualisation.Layout.Placement with
+                    {
+                        Standard = p.Visualisation.Layout.Placement.Standard with { BeatLineThickness = 0, BarLineThickness = 0 }
+                    }
+                }
+            }
+        });
+        Assert.Empty(FrameEvaluator.Evaluate(none, 3 * Beat).Lines);
+    }
+
+    [Fact]
+    public void The_beat_ruler_numbers_the_active_rows_beats_and_marks_its_syllables()
+    {
+        CompiledScene scene = Compile();
+        double seconds = 3 * Beat;
+        FrameDescription frame = FrameEvaluator.Evaluate(scene, seconds);
+        RulerFrame ruler = Assert.IsType<RulerFrame>(frame.Ruler);
+        Assert.Equal(1080 * (1 - 0.03f), ruler.Strip.Bottom, 2);
+
+        // Read through the active row: its first beat sits at x 0 on the grid, 2 beats (480 px) in from the left.
+        CompiledRow row = scene.Rows[scene.RulerRowAt(seconds, (int)Math.Round(frame.Scroll))];
+        float ScreenX(double beat) => (float)((row.XOf(beat) - frame.Camera.X) * scene.BeatWidth);
+        Assert.Equal(480, ScreenX(row.StartBeat), 2);
+
+        // Each beat is numbered by its place in the bar, a bar line by its bar.
+        string[] expected = [.. Enumerable.Range(0, 4).Select(k =>
+        {
+            var where = scene.TempoMap.BarAt(Wordrum.Core.Time.Tick.FromBeats(row.StartBeat + k));
+            return (where.BeatInBar + 1).ToString();   // a downbeat is labelled 1 unless bar numbers are on
+        })];
+        float s = ruler.Strip.Height / 70;
+        LabelItem[] labels = [.. ruler.Labels.Where(l => l.X > 480 && l.X < 480 + 4 * 240)];
+        Assert.Equal(expected, labels.Select(l => l.Text));
+        Assert.Equal(ScreenX(scene.TempoMap.BeatAtSeconds(seconds)), ruler.Playhead!.Value.X, 2);
+        Assert.Equal(row.Runs.Length, ruler.Ticks.Count(t => t.Rect.Bottom == ruler.Strip.Bottom && t.Rect.Top > ruler.Strip.Top));   // a tick per syllable on the row
+
+        CompiledScene hidden = Compile(p => p with
+        {
+            Visualisation = p.Visualisation with
+            {
+                Layout = p.Visualisation.Layout with
+                {
+                    Placement = p.Visualisation.Layout.Placement with
+                    {
+                        Standard = p.Visualisation.Layout.Placement.Standard with { Ruler = new BeatRulerSettings { Visible = false } }
+                    }
+                }
+            }
+        });
+        Assert.Null(FrameEvaluator.Evaluate(hidden, 3 * Beat).Ruler);
     }
 
     [Fact]
@@ -184,7 +284,8 @@ public class FrameEvaluatorTests : IDisposable
             FrameDescription a = FrameEvaluator.Evaluate(scene, t), b = FrameEvaluator.Evaluate(scene, t);
             Assert.Equal(a.Glyphs, b.Glyphs);
             Assert.Equal(a.Bands, b.Bands);
-            Assert.Equal(a.RulerLines, b.RulerLines);
+            Assert.Equal(a.Camera, b.Camera);
+            Assert.Equal(a.Lines, b.Lines);
         }
     }
 

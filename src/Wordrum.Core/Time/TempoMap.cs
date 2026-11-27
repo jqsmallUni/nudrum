@@ -46,7 +46,7 @@ public sealed record TempoMap
     private const double Epsilon = 1e-6;
 
     /// <summary>In audio order. Empty means no grid yet.</summary>
-    public ImmutableArray<BeatSection> Sections { get; init; } = [];
+    public ImmutableArray<BeatSection> Sections { get; set; } = [];
 
     [JsonIgnore]
     public bool HasGrid => !Sections.IsDefaultOrEmpty;

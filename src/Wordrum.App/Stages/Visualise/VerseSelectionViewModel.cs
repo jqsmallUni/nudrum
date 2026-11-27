@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
+using Wordrum.Core.Time;
 using Wordrum.Layout.Scene;
 using GlyphRun = Wordrum.Layout.Scene.GlyphRun;
 
@@ -46,8 +47,6 @@ public sealed partial class RhymeGroupItem(VerseSelectionViewModel owner, RhymeG
         }
         if (oldStyle.Mode != newStyle.Mode)
             OnPropertyChanged(nameof(Mode));
-        if (oldStyle.Padding != newStyle.Padding)
-            OnPropertyChanged(nameof(PaddingPercent));
         if (oldStyle.Visible != newStyle.Visible)
             OnPropertyChanged(nameof(Visible));
     }
@@ -84,12 +83,6 @@ public sealed partial class RhymeGroupItem(VerseSelectionViewModel owner, RhymeG
             if (value != style.Mode)
                 owner.Execute(VerseCommands.SetRhymeStyle(Id, s => s with { Mode = value }, "Change rhyme highlight"));
         }
-    }
-
-    public decimal PaddingPercent
-    {
-        get => Math.Round((decimal)style.Padding * 100, 2);
-        set => owner.Execute(VerseCommands.SetRhymeStyle(Id, s => s with { Padding = (double)value / 100 }, "Change rhyme padding"));
     }
 
     public bool Visible
@@ -149,8 +142,6 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
 
     public HighlightMode[] HighlightModes { get; } = Enum.GetValues<HighlightMode>();
 
-    public RowMode[] RowModes { get; } = Enum.GetValues<RowMode>();
-
     public bool HasSelection => !Selection.IsEmpty;
 
     /// <summary>"block · clock (2 syllables)" or a hint.</summary>
@@ -169,9 +160,6 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
     // ---------- Rows ----------
 
     [ObservableProperty]
-    private RowMode rowMode;
-
-    [ObservableProperty]
     private bool pinRow;
 
     [ObservableProperty]
@@ -187,25 +175,16 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
             CompiledScene scene = display.Scene;
             GlyphRun? run = scene.Runs.FirstOrDefault(r => r.Word == first.Id && r.IsPrimary);
             if (run is null)
-                return "Not shown (outside every verse or not yet timed).";
-            int k = scene.Rows[run.Row].Frame.K + 1;
+                return "Not shown (outside every section or not yet timed).";
+            int k = scene.Rows[run.Row].IndexInSection + 1;
             bool pinned = workspace.Project?.Visualisation.Layout.WordRows.GetValueOrDefault(first.Id)?.RowChoice is not null;
-            return $"Row {k} of its verse ({(pinned ? "pinned" : "chosen automatically")}).";
+            return $"Row {k} of its section ({(pinned ? "pinned" : "chosen automatically")}).";
         }
     }
-
-    /// <summary>Up and Down are offered for words on a single row.</summary>
-    public bool IsSimple => RowMode == RowMode.Simple;
 
     /// <summary>Why some of the words couldn't move, after Up or Down.</summary>
     [ObservableProperty]
     private string moveMessage = "";
-
-    partial void OnRowModeChanged(RowMode value)
-    {
-        OnPropertyChanged(nameof(IsSimple));
-        ApplyRows();
-    }
 
     /// <summary>Moves the selected words up a row (to the row before), pinning them there.</summary>
     [RelayCommand]
@@ -215,17 +194,17 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
     [RelayCommand]
     private void MoveDown() => MoveRows(+1);
 
-    /// <summary>The Up and Down arrow keys: moves the selection a row when it's on a single row. True if handled.</summary>
+    /// <summary>The Up and Down arrow keys: moves the selection a row. True if handled.</summary>
     public bool MoveByKey(int delta)
     {
-        if (Selection.IsEmpty || !IsSimple)
+        if (Selection.IsEmpty)
             return false;
         MoveRows(delta);
         return true;
     }
 
     /// <summary>
-    /// Pins each selected word one row before or after the row it's on now, within its verse. Words may go to rows where
+    /// Pins each selected word one row before or after the row it's on now, within its section. Words may go to rows where
     /// they're off screen; only the first and last rows of the verse stop them.
     /// </summary>
     private void MoveRows(int delta)
@@ -244,8 +223,8 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
                 continue;
             }
             CompiledRow now = scene.Rows[run.Row];
-            int target = now.Frame.K + delta;
-            bool exists = target >= 0 && scene.Rows.Any(r => r.Section == now.Section && r.Frame.K == target);
+            int target = now.IndexInSection + delta;
+            bool exists = target >= 0 && scene.Rows.Any(r => r.Section == now.Section && r.IndexInSection == target);
             if (exists)
                 choices[word.Id] = target;
             else
@@ -254,8 +233,8 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
         if (choices.Count > 0)
             Execute(VerseCommands.SetWordRowChoices(choices, delta < 0 ? "Move up a row" : "Move down a row"));
         MoveMessage = stuck == 0 ? ""
-            : choices.Count == 0 ? $"Can't move {(delta < 0 ? "up: this is the verse's first row" : "down: this is the verse's last row")}."
-            : $"{stuck} word{(stuck == 1 ? "" : "s")} couldn't move {(delta < 0 ? "up past the verse's first row" : "down past the verse's last row")}.";
+            : choices.Count == 0 ? $"Can't move {(delta < 0 ? "up: this is the section's first row" : "down: this is the section's last row")}."
+            : $"{stuck} word{(stuck == 1 ? "" : "s")} couldn't move {(delta < 0 ? "up past the section's first row" : "down past the section's last row")}.";
     }
 
     partial void OnPinRowChanged(bool value)
@@ -280,9 +259,7 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
     {
         if (syncing || Selection.IsEmpty)
             return;
-        RowMode songDefault = workspace.Project!.Visualisation.Look.LyricDisplay.RowMode;
-        Execute(VerseCommands.SetWordRows([.. Selection.Words.Select(w => w.Id)], RowMode == songDefault ? null : RowMode, PinRow ? (int)PinnedRow - 1 : null,
-            RowMode == RowMode.Loop ? "Show on every row" : PinRow ? "Pin row" : "Unpin row"));
+        Execute(VerseCommands.SetWordRows([.. Selection.Words.Select(w => w.Id)], PinRow ? (int)PinnedRow - 1 : null, PinRow ? "Pin row" : "Unpin row"));
     }
 
     private int? CurrentRow()
@@ -291,7 +268,96 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
             return null;
         CompiledScene scene = display.Scene;
         GlyphRun? run = scene.Runs.FirstOrDefault(r => r.Word == first.Id && r.IsPrimary);
-        return run is null ? null : scene.Rows[run.Row].Frame.K + 1;
+        return run is null ? null : scene.Rows[run.Row].IndexInSection + 1;
+    }
+
+    // ---------- Notes (dragging edges on the display, split and merge) ----------
+
+    /// <summary>The selected syllable, when exactly one is selected and it has a note; its edges can be dragged.</summary>
+    public Syllable? SingleSyllable =>
+        Selection.Syllables.Count == 1 && workspace.Project is { } project
+            ? project.Song.Lyrics.AllSyllables().FirstOrDefault(s => s.Id == Selection.Syllables.First() && s.IsPlaced)
+            : null;
+
+    /// <summary>Moves the start or end of a syllable's note (and the neighbouring note that touches it) to a beat.</summary>
+    public void MoveNoteEdge(SyllableId syllable, bool start, double beat)
+    {
+        if (workspace.Project is { } project && RhythmCommands.NoteOf(project, syllable) is int note)
+            Execute(RhythmCommands.MoveNoteEdge(note, start, Tick.FromBeats(beat)));
+    }
+
+    /// <summary>Splits the selected syllable's note in two. The lyrics follow the rhythm, so later syllables move along one note.</summary>
+    [RelayCommand(CanExecute = nameof(CanSplit))]
+    private void SplitNote()
+    {
+        if (SingleSyllable is { } syllable && workspace.Project is { } project && RhythmCommands.NoteOf(project, syllable.Id) is int note)
+            Execute(RhythmCommands.Subdivide(note, note, 2));
+    }
+
+    private bool CanSplit() => SingleSyllable is not null;
+
+    /// <summary>Merges the notes from the first selected syllable's to the last's into one.</summary>
+    [RelayCommand(CanExecute = nameof(CanMerge))]
+    private void MergeNotes()
+    {
+        if (workspace.Project is not { } project)
+            return;
+        int[] notes = [.. Selection.Syllables.Select(id => RhythmCommands.NoteOf(project, id)).OfType<int>().Order()];
+        if (notes.Length >= 2)
+            Execute(RhythmCommands.Subdivide(notes[0], notes[^1], 1));
+    }
+
+    private bool CanMerge() => Selection.Syllables.Count >= 2;
+
+    // ---------- Styles ----------
+
+    internal const string FollowSong = "Follow the song";
+
+    /// <summary>"Follow the song" and every style.</summary>
+    public ObservableCollection<StyleChoice> StyleChoices { get; } = [];
+
+    [ObservableProperty]
+    private StyleChoice? ownStyle;
+
+    [ObservableProperty]
+    private StyleChoice? ownPreStyle;
+
+    [ObservableProperty]
+    private StyleChoice? ownActiveStyle;
+
+    [ObservableProperty]
+    private StyleChoice? ownPostStyle;
+
+    partial void OnOwnStyleChanged(StyleChoice? value) => SetOwnStyle(value, (d, id) => d with { Style = id });
+    partial void OnOwnPreStyleChanged(StyleChoice? value) => SetOwnStyle(value, (d, id) => d with { PreStyle = id });
+    partial void OnOwnActiveStyleChanged(StyleChoice? value) => SetOwnStyle(value, (d, id) => d with { ActiveStyle = id });
+    partial void OnOwnPostStyleChanged(StyleChoice? value) => SetOwnStyle(value, (d, id) => d with { PostStyle = id });
+
+    private void SetOwnStyle(StyleChoice? value, Func<SyllableDisplay, StyleId?, SyllableDisplay> change)
+    {
+        if (syncing || value is null || Selection.IsEmpty)
+            return;
+        Execute(StyleCommands.SetSyllableStyles([.. Selection.Syllables], d => change(d, value.Id)));
+    }
+
+    private void SyncStyles(Project? project)
+    {
+        Typography typography = project?.Visualisation.Look.Typography ?? new Typography();
+        var choices = new List<StyleChoice> { new(null, FollowSong) };
+        choices.AddRange((typography.Styles.IsDefaultOrEmpty ? [StyleResolver.Style(typography, null)] : typography.Styles.ToArray())
+            .Select(s => new StyleChoice(s.Id, s.Name.Length > 0 ? s.Name : "Unnamed")));
+        StylesViewModel.SyncChoices(StyleChoices, choices);
+        StyleChoice Choice(StyleId? id) => StyleChoices.FirstOrDefault(c => c.Id == id) ?? StyleChoices[0];
+
+        // The first selected syllable's styles stand for the selection.
+        SyllableDisplay? own = Selection.Syllables.Count > 0 && project is not null
+            ? project.Song.Lyrics.AllSyllables().Where(s => Selection.Syllables.Contains(s.Id))
+                .Select(s => project.Visualisation.Look.LyricDisplay.SyllableOverrides.GetValueOrDefault(s.Id)).FirstOrDefault()
+            : null;
+        OwnStyle = Choice(own?.Style);
+        OwnPreStyle = Choice(own?.PreStyle);
+        OwnActiveStyle = Choice(own?.ActiveStyle);
+        OwnPostStyle = Choice(own?.PostStyle);
     }
 
     // ---------- Rhymes ----------
@@ -382,10 +448,10 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
         {
             Project? project = workspace.Project;
             SyncGroups(project);
+            SyncStyles(project);
 
             // The first selected word's row settings stand for the selection.
             WordRow? row = Selection.Words is [var first, ..] && project is not null ? project.Visualisation.Layout.WordRows.GetValueOrDefault(first.Id) : null;
-            RowMode = row?.Mode ?? project?.Visualisation.Look.LyricDisplay.RowMode ?? RowMode.Simple;
             PinRow = row?.RowChoice is not null;
             PinnedRow = (row?.RowChoice ?? 0) + 1;
         }
@@ -394,10 +460,11 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
             syncing = false;
         }
         OnPropertyChanged(nameof(HasSelection));
-        OnPropertyChanged(nameof(IsSimple));
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(SelectionRhyme));
         OnPropertyChanged(nameof(RowSummary));
         NewGroupCommand.NotifyCanExecuteChanged();
+        SplitNoteCommand.NotifyCanExecuteChanged();
+        MergeNotesCommand.NotifyCanExecuteChanged();
     }
 }

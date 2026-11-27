@@ -34,6 +34,9 @@ public sealed class DesktopPlatform(string? startupProjectPath) : IPlatform
 
     public IAudioOutput CreateAudioOutput() => new WasapiAudioOutput();
 
+    public IProjectStorage? ProjectAt(string location) =>
+        !string.IsNullOrEmpty(location) && File.Exists(Path.Combine(location, ProjectPackage.ProjectFileName)) ? new FolderProjectStorage(location) : null;
+
     public Wordrum.App.Controls.IScreenColourPicker? ScreenColourPicker { get; } = new ScreenColourPicker();
 
     public IExportPlatform Export { get; } = new DesktopExport(new FfmpegLocator());

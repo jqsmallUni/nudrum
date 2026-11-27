@@ -31,40 +31,34 @@ public class VerseCommandsTests
     };
 
     [Fact]
-    public void Word_rows_only_list_words_the_user_changed()
+    public void Word_rows_only_list_pinned_words()
     {
         var word = new WordId(5);
-        Project pinned = VerseCommands.SetWordRows([word], RowMode.Simple, 2).Apply(new Project());
+        Project pinned = VerseCommands.SetWordRows([word], 2).Apply(new Project());
         Assert.Equal(2, pinned.Visualisation.Layout.WordRows[word].RowChoice);
 
-        Project loop = VerseCommands.SetWordRows([word], RowMode.Loop, null).Apply(pinned);
-        Assert.Equal(RowMode.Loop, loop.Visualisation.Layout.WordRows[word].Mode);
-
-        Project back = VerseCommands.SetWordRows([word], null, null).Apply(loop); // follow the song's default again
+        Project back = VerseCommands.SetWordRows([word], null).Apply(pinned); // unpinned: the row choice decides again
         Assert.Empty(back.Visualisation.Layout.WordRows);
     }
 
     [Fact]
-    public void Moving_words_pins_each_to_its_own_row_and_keeps_its_mode()
+    public void Moving_words_pins_each_to_its_own_row()
     {
-        Project p = VerseCommands.SetWordRows([new WordId(5)], RowMode.Loop, null).Apply(new Project());
+        Project p = VerseCommands.SetWordRowChoices(new Dictionary<WordId, int> { [new WordId(5)] = 3, [new WordId(6)] = 1 }).Apply(new Project());
 
-        p = VerseCommands.SetWordRowChoices(new Dictionary<WordId, int> { [new WordId(5)] = 3, [new WordId(6)] = 1 }).Apply(p);
-
-        Assert.Equal(new WordRow { Mode = RowMode.Loop, RowChoice = 3 }, p.Visualisation.Layout.WordRows[new WordId(5)]);
+        Assert.Equal(new WordRow { RowChoice = 3 }, p.Visualisation.Layout.WordRows[new WordId(5)]);
         Assert.Equal(new WordRow { RowChoice = 1 }, p.Visualisation.Layout.WordRows[new WordId(6)]);
     }
 
     [Fact]
-    public void Applying_a_row_mode_to_all_words_clears_their_own_settings()
+    public void Unpinning_all_words_clears_every_pin()
     {
-        Project p = VerseCommands.SetWordRows([new WordId(5)], RowMode.Simple, 2).Apply(new Project());
-        p = VerseCommands.SetWordRows([new WordId(6)], RowMode.Loop, null).Apply(p);
+        Project p = VerseCommands.SetWordRows([new WordId(5), new WordId(6)], 2).Apply(new Project());
 
-        p = VerseCommands.SetRowModeForAll(RowMode.Loop).Apply(p);
+        p = VerseCommands.ClearPins().Apply(p);
 
         Assert.Empty(p.Visualisation.Layout.WordRows);
-        Assert.Equal(RowMode.Loop, p.Visualisation.Look.LyricDisplay.RowMode);
+        Assert.Same(p, VerseCommands.ClearPins().Apply(p));
     }
 
     [Fact]

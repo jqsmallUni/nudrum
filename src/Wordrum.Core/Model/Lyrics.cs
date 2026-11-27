@@ -6,7 +6,7 @@ namespace Wordrum.Core.Model;
 
 public sealed record Lyrics
 {
-    public ImmutableArray<Phrase> Phrases { get; init; } = [];
+    public ImmutableArray<Phrase> Phrases { get; set; } = [];
 
     public IEnumerable<Word> AllWords() => Phrases.SelectMany(phrase => phrase.Words);
 
@@ -41,18 +41,18 @@ public sealed record Lyrics
 
 public sealed record Phrase
 {
-    public PhraseId Id { get; init; }
-    public ImmutableArray<Word> Words { get; init; } = [];
+    public PhraseId Id { get; set; }
+    public ImmutableArray<Word> Words { get; set; } = [];
 }
 
 public sealed record Word
 {
-    public WordId Id { get; init; }
+    public WordId Id { get; set; }
 
     /// <summary>Punctuation that followed the word in the lyrics (e.g. ","). Used for line breaking.</summary>
-    public string Punctuation { get; init; } = "";
+    public string Punctuation { get; set; } = "";
 
-    public ImmutableArray<Syllable> Syllables { get; init; } = [];
+    public ImmutableArray<Syllable> Syllables { get; set; } = [];
 
     /// <summary>The syllables' text joined; the syllables are the only stored copy.</summary>
     [JsonIgnore]
@@ -61,22 +61,22 @@ public sealed record Word
 
 public sealed record Syllable
 {
-    public SyllableId Id { get; init; }
-    public string Text { get; init; } = "";
-    public Tick Onset { get; init; }
-    public Tick Duration { get; init; }
+    public SyllableId Id { get; set; }
+    public string Text { get; set; } = "";
+    public Tick Onset { get; set; }
+    public Tick Duration { get; set; }
 
     /// <summary>Off-grid timing from the rhythm note it fills: sung at <c>Onset + Slide</c>. See <see cref="RhythmNote"/>.</summary>
-    public Tick Slide { get; init; }
+    public Tick Slide { get; set; }
 
     /// <summary>The entrance transition period before the onset. Null means "work it out from the tempo".</summary>
-    public Tick? LeadIn { get; init; }
+    public Tick? LeadIn { get; set; }
 
     /// <summary>The user's corrections to the dictionary pronunciation. Null fields keep the dictionary value.</summary>
-    public SyllableSoundOverride? SoundOverride { get; init; }
+    public SyllableSoundOverride? SoundOverride { get; set; }
 
-    public double? DetectedOnsetSeconds { get; init; }
-    public Source Source { get; init; }
+    public double? DetectedOnsetSeconds { get; set; }
+    public Source Source { get; set; }
 
     [JsonIgnore]
     public Tick End => Onset + Duration;
@@ -96,8 +96,8 @@ public sealed record Syllable
 /// </summary>
 public sealed record SyllableSoundOverride
 {
-    public ImmutableList<string>? Onset { get; init; }
-    public string? Nucleus { get; init; }
-    public ImmutableList<string>? Coda { get; init; }
-    public int? Stress { get; init; }
+    public ImmutableList<string>? Onset { get; set; }
+    public string? Nucleus { get; set; }
+    public ImmutableList<string>? Coda { get; set; }
+    public int? Stress { get; set; }
 }

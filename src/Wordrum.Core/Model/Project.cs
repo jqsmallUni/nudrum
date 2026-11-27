@@ -6,9 +6,9 @@ namespace Wordrum.Core.Model;
 /// </summary>
 public sealed record Project
 {
-    public ProjectMeta Meta { get; init; } = new();
-    public Song Song { get; init; } = new();
-    public Visualisation Visualisation { get; init; } = new();
+    public ProjectMeta Meta { get; set; } = new();
+    public Song Song { get; set; } = new();
+    public Visualisation Visualisation { get; set; } = new();
 
     public static Project CreateNew(string name) => new()
     {
@@ -30,16 +30,16 @@ public sealed record Project
 
 public sealed record ProjectMeta
 {
-    public Guid ProjectId { get; init; }
-    public string Name { get; init; } = "Untitled";
+    public Guid ProjectId { get; set; }
+    public string Name { get; set; } = "Untitled";
 
     /// <summary>Seeds every random choice in the display (drum effects etc.), so preview and export always match.</summary>
-    public int RandomSeed { get; init; }
+    public int RandomSeed { get; set; }
 
-    public int NextId { get; init; } = 1;
+    public int NextId { get; set; } = 1;
 
     /// <summary>Set on an aspect-ratio variant: the project it was copied from (Docs/PLAN.md §5.3).</summary>
-    public VariantSource? VariantOf { get; init; }
+    public VariantSource? VariantOf { get; set; }
 }
 
 public sealed record VariantSource(Guid ProjectId, string Path);

@@ -26,6 +26,38 @@ public abstract class InspectorPage : UserControl
     /// <summary>Optional: a Grid named "StageGrid" with rows stage | splitter | timeline, whose timeline height is shared by every page.</summary>
     private Grid? StageGrid => this.FindControl<Grid>("StageGrid");
 
+    /// <summary>
+    /// Collapses the inspector column and the timeline row (and their splitters) for full screen, or restores them to
+    /// the shared sizes. The controls themselves are hidden by their pages' bindings.
+    /// </summary>
+    protected void SetFullscreen(bool on)
+    {
+        if (on)
+            RememberSizes();
+        if (PageGrid is { ColumnDefinitions.Count: 3 } grid)
+        {
+            grid.ColumnDefinitions[1].Width = new GridLength(on ? 0 : 8);
+            ColumnDefinition column = grid.ColumnDefinitions[2];
+            column.MinWidth = on ? 0 : MinimumInspectorWidth;
+            column.Width = new GridLength(on ? 0 : inspectorWidth);
+        }
+        if (StageGrid is { RowDefinitions.Count: 3 } stage)
+        {
+            stage.RowDefinitions[1].Height = new GridLength(on ? 0 : 8);
+            RowDefinition row = stage.RowDefinitions[2];
+            row.MinHeight = on ? 0 : MinimumTimelineHeight;
+            row.Height = new GridLength(on ? 0 : timelineHeight);
+        }
+    }
+
+    private void RememberSizes()
+    {
+        if (PageGrid is { ColumnDefinitions.Count: 3 } grid && grid.ColumnDefinitions[2].ActualWidth > 0)
+            inspectorWidth = grid.ColumnDefinitions[2].ActualWidth;
+        if (StageGrid is { RowDefinitions.Count: 3 } stage && stage.RowDefinitions[2].ActualHeight > 0)
+            timelineHeight = stage.RowDefinitions[2].ActualHeight;
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -48,9 +80,6 @@ public abstract class InspectorPage : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        if (PageGrid is { ColumnDefinitions.Count: 3 } grid && grid.ColumnDefinitions[2].ActualWidth > 0)
-            inspectorWidth = grid.ColumnDefinitions[2].ActualWidth;
-        if (StageGrid is { RowDefinitions.Count: 3 } stage && stage.RowDefinitions[2].ActualHeight > 0)
-            timelineHeight = stage.RowDefinitions[2].ActualHeight;
+        RememberSizes();
     }
 }

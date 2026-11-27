@@ -16,6 +16,9 @@ public interface IProjectStorage
     /// </summary>
     bool CanSave => true;
 
+    /// <summary>Where the project lives (a folder on desktop), so a variant can find its source again. Null when it has no address.</summary>
+    string? Location => null;
+
     Task<Project> LoadAsync(CancellationToken cancellationToken = default);
 
     Task SaveAsync(Project project, CancellationToken cancellationToken = default);

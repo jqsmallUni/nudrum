@@ -11,6 +11,8 @@ public sealed class FolderProjectStorage(string folderPath) : IProjectStorage
 
     public string DisplayName => Path.GetFileNameWithoutExtension(FolderPath);
 
+    public string? Location => FolderPath;
+
     private string ProjectFilePath => Path.Combine(FolderPath, ProjectPackage.ProjectFileName);
 
     public async Task<Project> LoadAsync(CancellationToken cancellationToken = default)

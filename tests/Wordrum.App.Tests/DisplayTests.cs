@@ -116,14 +116,14 @@ public class DisplayTests
     {
         var (vm, _) = await OpenVerseAsync();
 
-        vm.DisplaySettings.ScreenWidth = 16;
+        vm.DisplaySettings.CameraWidth = 16;
         vm.DisplaySettings.Transition = TransitionKind.Wipe;
         vm.DisplaySettings.SizePercent = 8;
         vm.DisplaySettings.PortraitCommand.Execute(null);
         await vm.Display.Idle;
 
         CompiledScene scene = vm.Display.Scene;
-        Assert.Equal(16, scene.Rows[0].Frame.ScreenWidth);
+        Assert.Equal(16 + 2 * StandardRegimeSettings.DefaultCameraPadding, scene.Camera.Width);
         Assert.Equal(TransitionKind.Wipe, scene.Display.Transition);
         Assert.Equal(1080, scene.Width);
         Assert.Equal(0.08 * 1920, scene.Runs[0].Text.Size, 3);
@@ -184,9 +184,6 @@ public class DisplayTests
         Assert.Contains("round", selected.SelectionText);
         Assert.Contains("chosen automatically", selected.RowSummary);
 
-        selected.RowMode = RowMode.Loop;
-        Assert.Equal(RowMode.Loop, vm.Workspace.Project!.Visualisation.Layout.WordRows[project.Song.Lyrics.Phrases[1].Words[0].Id].Mode);
-
         selected.PinRow = true;                                   // pins the row it's on now
         await vm.Display.Idle;
         Assert.Contains("pinned", selected.RowSummary);
@@ -207,7 +204,7 @@ public class DisplayTests
     }
 
     [Fact]
-    public async Task The_songs_row_mode_is_the_default_and_apply_to_all_clears_word_settings()
+    public async Task Pins_are_counted_and_unpin_all_clears_them()
     {
         var (vm, _) = await OpenVerseAsync();
         Project project = vm.Workspace.Project!;
@@ -215,15 +212,15 @@ public class DisplayTests
 
         vm.Selection.Set([project.Song.Lyrics.Phrases[1].Words[0].Syllables[0].Id]);
         vm.Selected.PinRow = true;
-        Assert.Contains("1 word has", vm.DisplaySettings.WordOverridesText);
+        Assert.Equal("1 word is pinned to a row.", vm.DisplaySettings.PinnedWordsText);
 
-        vm.DisplaySettings.RowMode = RowMode.Loop;                // the default changes; the pin stays
+        vm.DisplaySettings.RowMode = RowMode.Loop;                // the regime's row mode; the pin stays
+        Assert.Equal(RowMode.Loop, vm.Workspace.Project!.Visualisation.Layout.Placement.Standard.RowMode);
         Assert.True(vm.Workspace.Project!.Visualisation.Layout.WordRows.ContainsKey(round));
-        Assert.Equal(RowMode.Loop, vm.Selected.RowMode);          // the selection shows the default it follows
 
-        vm.DisplaySettings.ApplyRowModeToAllCommand.Execute(null);
+        vm.DisplaySettings.ClearPinsCommand.Execute(null);
         Assert.Empty(vm.Workspace.Project!.Visualisation.Layout.WordRows);
-        Assert.Equal("No words have their own row setting.", vm.DisplaySettings.WordOverridesText);
+        Assert.Equal("No words are pinned to a row.", vm.DisplaySettings.PinnedWordsText);
         Assert.False(vm.Selected.PinRow);
     }
 
@@ -231,17 +228,16 @@ public class DisplayTests
     public async Task Up_and_down_move_the_selected_words_a_row_and_pin_them()
     {
         var (vm, _) = await OpenVerseAsync();
-        // A narrow screen, so the words are on several rows and each is seen on its neighbours too.
-        vm.DisplaySettings.ScreenWidth = 2;
-        vm.DisplaySettings.LoopWidth = 1;
+        // Rows a beat wide, so the words are spread over many rows.
+        vm.DisplaySettings.RowPatterns[0].Width = 1;
+        vm.DisplaySettings.RowPatterns[0].Shift = 1;
         await vm.Display.Idle;
         Project project = vm.Workspace.Project!;
         Word round = project.Song.Lyrics.Phrases[1].Words[0];
         var selected = vm.Selected;
         vm.Selection.Set([round.Syllables[0].Id]);
-        Assert.True(selected.IsSimple);
 
-        int RowOf() => vm.Display.Scene.Rows[vm.Display.Scene.Runs.First(r => r.Word == round.Id && r.IsPrimary).Row].Frame.K;
+        int RowOf() => vm.Display.Scene.Rows[vm.Display.Scene.Runs.First(r => r.Word == round.Id && r.IsPrimary).Row].IndexInSection;
         int before = RowOf();
 
         Assert.True(selected.MoveByKey(+1));                     // the Down arrow
@@ -266,41 +262,131 @@ public class DisplayTests
         await vm.Display.Idle;
         Assert.Equal(top, RowOf());
 
-        selected.RowMode = RowMode.Loop;                          // no Up/Down for loop words
-        Assert.False(selected.IsSimple);
-        Assert.False(selected.MoveByKey(-1));
+        vm.DisplaySettings.RowMode = RowMode.Loop;                // Up/Down still choose the word's own row in loop mode
+        Assert.True(selected.MoveByKey(+1));
     }
 
     [Fact]
-    public async Task Ruler_values_follow_the_playhead_and_keys_change_them_from_a_bar()
+    public async Task Row_layouts_are_listed_edited_added_and_removed()
     {
         var (vm, _) = await OpenVerseAsync();
         var settings = vm.DisplaySettings;
-        TempoMap map = vm.Workspace.Project!.Song.TempoMap;
+        var first = Assert.Single(settings.RowPatterns);
+        Assert.Equal("Row 1 on", first.Label);
+        Assert.False(first.CanRemove);                             // there is always one
 
-        vm.Workspace.Transport.Seek(map.SecondsAt(Tick.FromBeats(map.FirstBeatOfBar(2)) + new Tick(100)));
-        Tick bar2 = Tick.FromBeats(map.FirstBeatOfBar(2));
-        Assert.Equal(bar2, settings.KeyTick);
-        Assert.False(settings.ScreenWidthKeyed);
+        settings.AddRowPatternCommand.Execute(null);
+        Assert.Equal(2, settings.RowPatterns.Count);
+        Assert.Same(first, settings.RowPatterns[0]);               // updated in place, not rebuilt
+        first.Repeat = 3;
+        Assert.Equal("Rows 1–3", first.Label);
+        Assert.Equal("Row 4 on", settings.RowPatterns[1].Label);
 
-        settings.ToggleKeyCommand.Execute("ScreenWidth");
-        Assert.True(settings.ScreenWidthKeyed);
-        settings.ScreenWidth = 7;                                  // from bar 2 on
-        Assert.Equal(RulerSettings.DefaultScreenWidth, KeyframeCommands.ValueAt(vm.Workspace.Project!.Visualisation.Layout.Ruler, RulerParam.ScreenWidth, Tick.Zero));
-        Assert.Equal(7, KeyframeCommands.ValueAt(vm.Workspace.Project!.Visualisation.Layout.Ruler, RulerParam.ScreenWidth, bar2));
-
-        vm.Workspace.Transport.Seek(0);                            // back at bar 1: the starting value, no key here
-        Assert.Equal((decimal)RulerSettings.DefaultScreenWidth, settings.ScreenWidth);
-        Assert.False(settings.ScreenWidthKeyed);
-        Assert.Contains("1 key", settings.KeyBarText);
-
+        settings.RowPatterns[1].Width = 6;
+        settings.RowPatterns[1].Shift = 2;
         await vm.Display.Idle;
-        var rows = vm.Display.Scene.Rows;
-        Assert.Contains(rows, r => r.Frame.ScreenWidth == 7);     // rows from bar 2 use the new width
+        var rows = vm.Workspace.Project!.Visualisation.Layout.Placement.Standard.Rows;
+        Assert.Equal([(4, 4, 3), (6, 2, 1)], rows.Select(r => (r.Width, r.Shift, r.Repeat)));
 
-        vm.Workspace.Transport.Seek(map.SecondsAt(bar2));
-        settings.ToggleKeyCommand.Execute("ScreenWidth");         // removes the key
-        Assert.Single(vm.Workspace.Project!.Visualisation.Layout.Ruler.ScreenWidth.Keys);
+        settings.RowPatterns[0].RemoveCommand.Execute(null);
+        Assert.Equal(6, Assert.Single(settings.RowPatterns).Width);
+        vm.Workspace.Undo();
+        Assert.Equal(2, settings.RowPatterns.Count);
+
+        settings.CameraPaddingLeft = 1;
+        settings.CameraPaddingRight = 1.5m;
+        settings.ActiveRowPercent = 50;
+        await vm.Display.Idle;
+        Assert.Equal(StandardRegimeSettings.DefaultCameraWidth + 2.5, vm.Display.Scene.Camera.Width);
+        Assert.Equal(0.5, vm.Display.Scene.Camera.RowPosition);
+    }
+
+    [Fact(Skip = "Phase styles are switched off (Wordrum.Core.Features.PhaseStyles); unskip when they return.")]
+    public async Task Styles_are_added_and_used_for_phases_and_selected_syllables()
+    {
+        var (vm, _) = await OpenVerseAsync();
+        var styles = vm.Styles;
+        Assert.Single(styles.Styles);
+        Assert.True(styles.Styles[0].IsBase);
+
+        styles.AddStyleCommand.Execute(null);
+        Assert.Equal(2, styles.Styles.Count);
+        var loud = styles.Styles[1];
+        loud.Name = "Loud";
+        loud.Colour = "#FFCC00";
+        Assert.Equal("Loud", vm.Workspace.Project!.Visualisation.Look.Typography.Styles[1].Name);
+
+        styles.ActiveStyle = styles.Choices.First(c => c.Name == "Loud");
+        Assert.Equal(loud.Id, vm.Workspace.Project!.Visualisation.Look.LyricDisplay.ActiveStyle);
+        await vm.Display.Idle;
+        Assert.All(vm.Display.Scene.Runs, r => Assert.NotNull(r.Sung));
+
+        Syllable first = vm.Workspace.Project!.Song.Lyrics.AllSyllables().First();
+        vm.Selection.Set([first.Id]);
+        vm.Selected.OwnActiveStyle = vm.Selected.StyleChoices.First(c => c.Id == styles.Styles[0].Id);   // this one stays plain
+        await vm.Display.Idle;
+        Assert.Null(vm.Display.Scene.Runs.First(r => r.Syllable == first.Id).Sung);
+
+        loud.DeleteCommand.Execute(null);
+        Assert.Single(styles.Styles);
+        Assert.Null(vm.Workspace.Project!.Visualisation.Look.LyricDisplay.ActiveStyle);
+    }
+
+    [Fact]
+    public async Task Split_and_merge_change_the_selected_syllables_notes()
+    {
+        var (vm, _) = await OpenVerseAsync();
+        Syllable[] before = [.. vm.Workspace.Project!.Song.Lyrics.AllSyllables()];
+        int notes = RhythmCommands.Effective(vm.Workspace.Project!).Length;
+
+        vm.Selection.Set([before[0].Id]);
+        Assert.True(vm.Selected.SplitNoteCommand.CanExecute(null));
+        Assert.False(vm.Selected.MergeNotesCommand.CanExecute(null));
+        vm.Selected.SplitNoteCommand.Execute(null);
+        Assert.Equal(notes + 1, RhythmCommands.Effective(vm.Workspace.Project!).Length);
+        Syllable first = vm.Workspace.Project!.Song.Lyrics.AllSyllables().First();
+        Assert.Equal(before[0].Duration.Value / 2, first.Duration.Value);   // half its note
+        Assert.Equal(first.End, vm.Workspace.Project!.Song.Lyrics.AllSyllables().ElementAt(1).Onset); // the next syllable moved into the other half
+
+        Syllable[] now = [.. vm.Workspace.Project!.Song.Lyrics.AllSyllables()];
+        vm.Selection.Set([now[0].Id, now[1].Id]);
+        vm.Selected.MergeNotesCommand.Execute(null);
+        Assert.Equal(notes, RhythmCommands.Effective(vm.Workspace.Project!).Length);
+        Assert.Equal(before[0].Duration, vm.Workspace.Project!.Song.Lyrics.AllSyllables().First().Duration);
+    }
+
+    [Fact]
+    public async Task A_variant_is_a_new_project_for_another_shape_and_pulls_the_sources_changes()
+    {
+        var (vm, platform) = await OpenVerseAsync();
+        var source = new InMemoryProjectStorage(new Project()) { Location = "songs/verse" };
+        platform.Projects[source.Location!] = source;
+        platform.NewProjectTarget = source;
+        await vm.Workspace.SaveAsync();                                  // the verse becomes a project package
+        WordId round = vm.Workspace.Project!.Song.Lyrics.Phrases[1].Words[0].Id;
+
+        var variantStorage = new InMemoryProjectStorage(new Project()) { Location = "songs/verse 9x16" };
+        platform.NewProjectTarget = variantStorage;
+        vm.DisplaySettings.VariantShape = vm.DisplaySettings.VariantShapes.First(s => s.Label == "9:16");
+        await vm.DisplaySettings.CreateVariantCommand.ExecuteAsync(null);
+
+        Assert.Same(variantStorage, vm.Workspace.Storage);
+        Project variant = vm.Workspace.Project!;
+        Assert.Equal((1080, 1920), (variant.Visualisation.Layout.Canvas.Width, variant.Visualisation.Layout.Canvas.Height));
+        Assert.Equal("songs/verse", variant.Meta.VariantOf!.Path);
+        Assert.Equal([9, 9, 9], variantStorage.Files["audio/test.mp3"]);  // the audio came along
+        Assert.True(vm.DisplaySettings.IsVariant);
+
+        // The source's lyrics change; the variant pulls them in and keeps its canvas.
+        Project changed = Wordrum.Core.Editing.VerseCommands.SetWordRows([round], 2).Apply(await source.LoadAsync());
+        changed = changed with { Song = changed.Song with { Lyrics = changed.Song.Lyrics with { Phrases = changed.Song.Lyrics.Phrases.RemoveAt(1) } } };
+        await source.SaveAsync(changed);
+        await vm.DisplaySettings.PullFromSourceCommand.ExecuteAsync(null);
+
+        Assert.Single(vm.Workspace.Project!.Song.Lyrics.Phrases);
+        Assert.Equal(1920, vm.Workspace.Project!.Visualisation.Layout.Canvas.Height);
+        vm.Workspace.Undo();
+        Assert.Equal(2, vm.Workspace.Project!.Song.Lyrics.Phrases.Length);
     }
 
     [Fact]

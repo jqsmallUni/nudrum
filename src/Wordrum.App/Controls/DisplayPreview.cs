@@ -7,7 +7,10 @@ using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using SkiaSharp;
+using Wordrum.App.Shell;
+using Wordrum.App.Stages.Visualise;
 using Wordrum.App.Workspace;
+using Wordrum.Core.Editing;
 using Wordrum.Rendering;
 
 namespace Wordrum.App.Controls;
@@ -26,7 +29,37 @@ public sealed class DisplayPreview : Control
     public static readonly StyledProperty<VerseSelection?> SelectionProperty =
         AvaloniaProperty.Register<DisplayPreview, VerseSelection?>(nameof(Selection));
 
+    /// <summary>Which page shows the display: the Lyrics page gets note-edge handles.</summary>
+    public static readonly StyledProperty<VisualiseMode> ModeProperty =
+        AvaloniaProperty.Register<DisplayPreview, VisualiseMode>(nameof(Mode));
+
+    /// <summary>The ruler settings the ruler handles change.</summary>
+    /// <summary>The selection's note edits, for the edge handles.</summary>
+    public static readonly StyledProperty<VerseSelectionViewModel?> NotesProperty =
+        AvaloniaProperty.Register<DisplayPreview, VerseSelectionViewModel?>(nameof(Notes));
+
     private static readonly SKColor SelectionColour = new(0xF5, 0xC5, 0x42);
+    private static readonly SKColor HandleColour = new(0xF2, 0xB8, 0x4B);
+
+    /// <summary>How close (in control pixels) the pointer must be to grab a handle.</summary>
+    private const double GrabDistance = 10;
+
+    private enum HandleKind { NoteStart, NoteEnd }
+
+    /// <summary>A handle on the display, in canvas units.</summary>
+    private readonly record struct Handle(HandleKind Kind, SKPoint At, float Top, float Bottom);
+
+    /// <summary>A drag in progress: the handle, where it started, and the value it would set now.</summary>
+    private sealed class Drag(Handle handle, SKPoint start)
+    {
+        public Handle Handle { get; } = handle;
+        public SKPoint Start { get; } = start;
+        public float X { get; set; } = start.X;
+        public double Value { get; set; } = double.NaN;
+        public string Label { get; set; } = "";
+    }
+
+    private Drag? drag;
 
     private DisplayEngine? attachedEngine;
     private VerseSelection? attachedSelection;
@@ -36,7 +69,19 @@ public sealed class DisplayPreview : Control
 
     static DisplayPreview()
     {
-        AffectsRender<DisplayPreview>(EngineProperty, SelectionProperty);
+        AffectsRender<DisplayPreview>(EngineProperty, SelectionProperty, ModeProperty);
+    }
+
+    public VisualiseMode Mode
+    {
+        get => GetValue(ModeProperty);
+        set => SetValue(ModeProperty, value);
+    }
+
+    public VerseSelectionViewModel? Notes
+    {
+        get => GetValue(NotesProperty);
+        set => SetValue(NotesProperty, value);
     }
 
     public VerseSelection? Selection
@@ -108,14 +153,30 @@ public sealed class DisplayPreview : Control
 
     private void OnSelectionChanged(object? sender, EventArgs e) => InvalidateVisual();
 
-    /// <summary>Click selects a syllable, Shift+click adds or removes one, double-click selects its word; empty space clears.</summary>
+    /// <summary>
+    /// A handle under the pointer starts a drag. Otherwise: click selects a syllable, Shift+click adds or removes one,
+    /// double-click selects its word; empty space clears.
+    /// </summary>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (Selection is not { } selection || LastFrame is not { } frame || !canvasToControl.TryInvert(out SKMatrix toCanvas))
+        if (LastFrame is not { } frame || !canvasToControl.TryInvert(out SKMatrix toCanvas))
             return;
         Point p = e.GetPosition(this);
         SKPoint at = toCanvas.MapPoint((float)p.X, (float)p.Y);
+
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && HandleAt(p) is { } handle)
+        {
+            drag = new Drag(handle, at);
+            UpdateDrag(at.X, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            InvalidateVisual();
+            return;
+        }
+
+        if (Selection is not { } selection)
+            return;
         HitRegion? hit = null;
         foreach (HitRegion region in frame.Hits)
         {
@@ -134,6 +195,117 @@ public sealed class DisplayPreview : Control
         else
             selection.Set([h.Syllable]);
         e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        Point p = e.GetPosition(this);
+        if (drag is null)
+        {
+            Cursor = HandleAt(p) is not null ? new Cursor(StandardCursorType.SizeWestEast) : null;
+            return;
+        }
+        if (!canvasToControl.TryInvert(out SKMatrix toCanvas))
+            return;
+        UpdateDrag(toCanvas.MapPoint((float)p.X, (float)p.Y).X, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (drag is not { } done)
+            return;
+        drag = null;
+        e.Pointer.Capture(null);
+        InvalidateVisual();
+        if (double.IsNaN(done.Value) || Math.Abs(done.X - done.Start.X) < 0.5f)
+            return; // a click on a handle, not a drag
+        Commit(done);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        drag = null;
+        InvalidateVisual();
+    }
+
+    /// <summary>The handles shown now, in canvas units.</summary>
+    private List<Handle> Handles()
+    {
+        var handles = new List<Handle>();
+        if (LastFrame is not { } frame || frame.BeatWidth <= 0)
+            return handles;
+        if (Mode == VisualiseMode.Lyrics && Notes?.SingleSyllable is { } syllable)
+        {
+            // The selected syllable's copy on its own row (or any copy).
+            SlotItem? slot = null;
+            foreach (SlotItem s in frame.Slots)
+            {
+                if (s.Syllable == syllable.Id && (slot is null || s.IsPrimary))
+                    slot = s;
+            }
+            if (slot is { } at)
+            {
+                float top = at.Baseline - frame.Height * 0.08f, bottom = at.Baseline + frame.Height * 0.015f;
+                handles.Add(new Handle(HandleKind.NoteStart, new SKPoint(at.X, at.Baseline), top, bottom));
+                handles.Add(new Handle(HandleKind.NoteEnd, new SKPoint(at.X + (float)syllable.Duration.Beats * at.BeatWidth, at.Baseline), top, bottom));
+            }
+        }
+        return handles;
+    }
+
+    private Handle? HandleAt(Point p)
+    {
+        foreach (Handle handle in Handles())
+        {
+            SKPoint top = canvasToControl.MapPoint(handle.At.X, handle.Top), bottom = canvasToControl.MapPoint(handle.At.X, handle.Bottom);
+            if (Math.Abs(p.X - top.X) <= GrabDistance && p.Y >= top.Y - GrabDistance && p.Y <= bottom.Y + GrabDistance)
+                return handle;
+        }
+        return null;
+    }
+
+    /// <summary>Works out the value the drag would set with the pointer at canvas x, snapped (finer with Shift).</summary>
+    private void UpdateDrag(float x, bool fine)
+    {
+        if (drag is not { } d || LastFrame is not { } frame || frame.BeatWidth <= 0)
+            return;
+        d.X = x;
+        float beatWidth = frame.BeatWidth;
+        static double Snap(double value, double step) => Math.Round(value / step) * step;
+        switch (d.Handle.Kind)
+        {
+            case HandleKind.NoteStart or HandleKind.NoteEnd:
+            {
+                if (Notes?.SingleSyllable is not { } syllable)
+                    return;
+                double edgeBeat = d.Handle.Kind == HandleKind.NoteStart ? syllable.Onset.Beats : syllable.End.Beats;
+                // Snap to quarter and third beats (straight and triplet rhythms); Shift snaps to 1/48 beat.
+                double raw = edgeBeat + (x - d.Handle.At.X) / beatWidth;
+                double quarter = Snap(raw, 0.25), third = Snap(raw, 1.0 / 3);
+                d.Value = fine ? Snap(raw, 1.0 / 48) : Math.Abs(quarter - raw) <= Math.Abs(third - raw) ? quarter : third;
+                d.X = d.Handle.At.X + (float)((d.Value - edgeBeat) * beatWidth);
+                double length = d.Handle.Kind == HandleKind.NoteStart ? syllable.End.Beats - d.Value : d.Value - syllable.Onset.Beats;
+                if (length <= 0)
+                    length = 1.0 / 32;
+                d.Label = $"{(d.Handle.Kind == HandleKind.NoteStart ? "Start" : "End")} · {length:0.###} beats long";
+                break;
+            }
+        }
+    }
+
+    private void Commit(Drag done)
+    {
+        switch (done.Handle.Kind)
+        {
+            case HandleKind.NoteStart or HandleKind.NoteEnd:
+                if (Notes?.SingleSyllable is { } syllable)
+                    Notes.MoveNoteEdge(syllable.Id, done.Handle.Kind == HandleKind.NoteStart, done.Value);
+                break;
+        }
     }
 
     private void OnTransportChanged(object? sender, PropertyChangedEventArgs e)
@@ -159,10 +331,13 @@ public sealed class DisplayPreview : Control
         SKRect[] outlines = Selection is { IsEmpty: false } selection
             ? [.. frame.Hits.Where(h => selection.Syllables.Contains(h.Syllable)).Select(h => h.Rect)]
             : [];
-        context.Custom(new PaintOperation(new Rect(Bounds.Size), frame, outlines));
+        // Handles (editor only), and the drag's guide line and value.
+        Handle[] handles = [.. Handles()];
+        (float X, Handle Handle, string Label)? guide = drag is { } d && !double.IsNaN(d.Value) ? (d.X, d.Handle, d.Label) : null;
+        context.Custom(new PaintOperation(new Rect(Bounds.Size), frame, outlines, handles, guide));
     }
 
-    private sealed class PaintOperation(Rect bounds, FrameDescription frame, SKRect[] outlines) : ICustomDrawOperation
+    private sealed class PaintOperation(Rect bounds, FrameDescription frame, SKRect[] outlines, Handle[] handles, (float X, Handle Handle, string Label)? guide) : ICustomDrawOperation
     {
         public Rect Bounds { get; } = bounds;
 
@@ -179,17 +354,43 @@ public sealed class DisplayPreview : Control
             if (area.Width < 2 || area.Height < 2)
                 return;
             SKMatrix matrix = FramePainter.PaintFitted(lease.SkCanvas, frame, area);
-            if (outlines.Length == 0)
+            if (outlines.Length == 0 && handles.Length == 0)
                 return;
             SKCanvas canvas = lease.SkCanvas;
             int save = canvas.Save();
             canvas.Concat(in matrix);
-            using var pen = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, Color = SelectionColour, StrokeWidth = 3 / Math.Max(0.05f, matrix.ScaleX) };
+            float px = 1 / Math.Max(0.05f, matrix.ScaleX); // one control pixel, in canvas units
+            using var pen = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, Color = SelectionColour, StrokeWidth = 3 * px };
             foreach (SKRect rect in outlines)
             {
                 SKRect r = rect;
                 r.Inflate(6, 6);
                 canvas.DrawRoundRect(r, 6, 6, pen);
+            }
+
+            using var line = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, Color = HandleColour.WithAlpha(150), StrokeWidth = 1.5f * px,
+                PathEffect = SKPathEffect.CreateDash([6 * px, 5 * px], 0) };
+            using var knob = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill, Color = HandleColour };
+            using var knobEdge = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, Color = SKColors.Black, StrokeWidth = 1.5f * px };
+            foreach (Handle handle in handles)
+            {
+                float x = guide is { } g && g.Handle == handle ? g.X : handle.At.X;
+                canvas.DrawLine(x, handle.Top, x, handle.Bottom, line);
+                var grip = new SKRect(x - 4 * px, handle.At.Y - 11 * px, x + 4 * px, handle.At.Y + 11 * px);
+                canvas.DrawRoundRect(grip, 3 * px, 3 * px, knob);
+                canvas.DrawRoundRect(grip, 3 * px, 3 * px, knobEdge);
+            }
+
+            if (guide is { } shown)
+            {
+                using var font = new SKFont(SKTypeface.Default, 13 * px);
+                using var text = new SKPaint { IsAntialias = true, Color = SKColors.White };
+                using var back = new SKPaint { IsAntialias = true, Color = new SKColor(0, 0, 0, 200) };
+                float width = font.MeasureText(shown.Label);
+                float lx = Math.Clamp(shown.X + 8 * px, 4 * px, frame.Width - width - 12 * px);
+                float ly = Math.Max(shown.Handle.Top, 0) + 22 * px;
+                canvas.DrawRoundRect(new SKRect(lx - 5 * px, ly - 15 * px, lx + width + 5 * px, ly + 5 * px), 4 * px, 4 * px, back);
+                canvas.DrawText(shown.Label, lx, ly, SKTextAlign.Left, font, text);
             }
             canvas.RestoreToCount(save);
         }

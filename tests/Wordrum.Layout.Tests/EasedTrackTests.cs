@@ -1,17 +1,17 @@
-using Wordrum.Layout.Scene;
+using Wordrum.Layout.Placement;
 
 namespace Wordrum.Layout.Tests;
 
-public class ScrollCurveTests
+public class EasedTrackTests
 {
-    private static readonly ScrollCurve Curve = new([
-        new ScrollCurve.Step(1.0, 1.0, 0),
-        new ScrollCurve.Step(3.0, 2.0, 1),
-        new ScrollCurve.Step(5.0, 4.5, 3)
+    private static readonly EasedTrack Curve = new([
+        new EasedTrack.Step(1.0, 1.0, 0),
+        new EasedTrack.Step(3.0, 2.0, 1),
+        new EasedTrack.Step(5.0, 4.5, 3)
     ]);
 
     [Theory]
-    [InlineData(0.0, 0.0)]   // before the first row: the first row waits at the ruler
+    [InlineData(0.0, 0.0)]   // before the first step: its value
     [InlineData(1.5, 0.0)]
     [InlineData(2.0, 0.0)]   // ease starts
     [InlineData(2.5, 0.5)]   // half way (smoothstep is symmetric)
@@ -24,11 +24,11 @@ public class ScrollCurveTests
     }
 
     [Fact]
-    public void Empty_curve_stays_on_row_zero() => Assert.Equal(0, ScrollCurve.Empty.ValueAt(12));
+    public void An_empty_track_is_zero() => Assert.Equal(0, EasedTrack.Empty.ValueAt(12));
 
     [Fact]
     public void Steps_must_be_in_time_order()
     {
-        Assert.Throws<ArgumentException>(() => new ScrollCurve([new(2, 2, 0), new(1, 1, 1)]));
+        Assert.Throws<ArgumentException>(() => new EasedTrack([new(2, 2, 0), new(1, 1, 1)]));
     }
 }

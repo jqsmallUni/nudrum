@@ -12,15 +12,23 @@ public static class ProjectPackage
     public const string Extension = ".wordrum";
     public const string ProjectFileName = "project.json";
     public const string AudioFolderName = "audio";
+    public const string FontsFolderName = "fonts";
     public const string CacheFolderName = "cache";
 }
 
 public sealed class ProjectFormatException(string message, Exception? innerException = null) : Exception(message, innerException);
 
-/// <summary>Reads and writes <c>project.json</c>. Older schema versions are upgraded on load through <see cref="Migrations"/>.</summary>
+/// <summary>
+/// Reads and writes <c>project.json</c>. Older schema versions are upgraded on load through <see cref="Migrations"/>.
+/// </summary>
+/// <remarks>
+/// The model's properties are <c>{ get; set; }</c> rather than <c>init</c>, and must stay so: the source-generated
+/// reader sets every <c>init</c> property in one object initializer, so a property missing from an older file would be
+/// set to zero or null instead of keeping its default. With setters it only sets the properties the file has.
+/// </remarks>
 public static class ProjectSerializer
 {
-    public const int CurrentSchemaVersion = 5;
+    public const int CurrentSchemaVersion = 7;
 
     // Key N upgrades the JSON of schema version N to N + 1, so old project files keep opening.
     private static readonly ImmutableDictionary<int, Func<JsonObject, JsonObject>> Migrations =
@@ -28,7 +36,9 @@ public static class ProjectSerializer
             .Add(1, Migration1To2.Upgrade)
             .Add(2, Migration2To3.Upgrade)
             .Add(3, Migration3To4.Upgrade)
-            .Add(4, Migration4To5.Upgrade);
+            .Add(4, Migration4To5.Upgrade)
+            .Add(5, Migration5To6.Upgrade)
+            .Add(6, Migration6To7.Upgrade);
 
     public static string Serialize(Project project) =>
         JsonSerializer.Serialize(new ProjectDocument(CurrentSchemaVersion, project), WordrumJsonContext.Default.ProjectDocument);

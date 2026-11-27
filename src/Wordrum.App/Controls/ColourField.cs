@@ -54,7 +54,7 @@ public sealed class ColourField : UserControl
             if (syncing)
                 return;
             pending = e.NewColor;
-            swatchFill.Background = new SolidColorBrush(e.NewColor);
+            swatchFill!.Background = new SolidColorBrush(e.NewColor);
             settle!.Stop();
             settle.Start();
         };

@@ -10,7 +10,7 @@ internal static class TestSongs
     public sealed record Syl(string Text, double Onset, double Beats);
 
     /// <summary>A 120 BPM 4/4 song (one beat = 0.5 s) with one section per <paramref name="sections"/> entry.</summary>
-    public static Project Build(Syl[][][] phrases, RulerSettings? ruler = null, (double StartBeat, double EndBeat, DisplayBreak Break)[]? sections = null)
+    public static Project Build(Syl[][][] phrases, StandardRegimeSettings? regime = null, (double StartBeat, double EndBeat, DisplayBreak Break)[]? sections = null)
     {
         int id = 1;
         var builtPhrases = phrases.Select(words => new Phrase
@@ -51,7 +51,7 @@ internal static class TestSongs
             },
             Visualisation = new Visualisation
             {
-                Layout = new VisualLayout { Ruler = ruler ?? new RulerSettings() }
+                Layout = new VisualLayout { Placement = new PlacementSettings { Standard = regime ?? new StandardRegimeSettings() } }
             }
         };
     }
@@ -59,11 +59,13 @@ internal static class TestSongs
     /// <summary>One-syllable words.</summary>
     public static Syl[] W(string text, double onset, double beats) => [new Syl(text, onset, beats)];
 
-    /// <param name="placement">Where the downbeat sits as a fraction of the screen (stored as beats: placement × screen).</param>
-    public static RulerSettings RulerOf(double screen, double loop, double placement) => new()
+    /// <summary>A standard regime with one row layout (width, shift) and a camera <paramref name="camera"/> beats wide.</summary>
+    public static StandardRegimeSettings Regime(int width, int shift, double camera, double padding, RowMode mode = RowMode.Simple) => new()
     {
-        ScreenWidth = ParamTrack<double>.Constant(screen),
-        LoopWidth = ParamTrack<double>.Constant(loop),
-        Downbeat = ParamTrack<double>.Constant(placement * screen)
+        Rows = [new RowPattern { Width = width, Shift = shift }],
+        CameraWidth = camera,
+        CameraPaddingLeft = padding,
+        CameraPaddingRight = padding,
+        RowMode = mode
     };
 }

@@ -26,11 +26,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Workspace = new ProjectWorkspace(platform);
         ProjectStage = new ProjectStageViewModel(Workspace);
         BeatGrid = new BeatGridViewModel(Workspace);
-        Display = new DisplayEngine(Workspace, platform.BackgroundRunner);
+        Display = new DisplayEngine(Workspace, platform.BackgroundRunner, platform.SharedWordList);
         DisplaySettings = new DisplaySettingsViewModel(Workspace);
         Export = new ExportViewModel(Workspace, Display, platform);
         Selection = new VerseSelection(Workspace);
         Selected = new VerseSelectionViewModel(Workspace, Display, Selection);
+        Styles = new StylesViewModel(Workspace);
         Syllables = new SyllablesViewModel(Workspace, platform.SharedWordList, BeatGrid);
         // On the Syllables page, pressing play starts from the first selected note.
         Workspace.Transport.PlayFrom = () => CurrentPage == AppPage.Syllables ? Syllables.SelectionStartSeconds : null;
@@ -41,15 +42,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             [AppPage.Drums] = new TranscribePage("Drums",
                 "Drum transcription arrives in Phase 6: kick, snare and hi-hat lanes on this timeline, with quantise and swing.", BeatGrid),
             [AppPage.Lyrics] = new VisualisePage("Lyrics", VisualiseMode.Lyrics,
-                "Phase 5 adds selecting syllables on the display, per-syllable styles and transitions, rhyme groups and row choice.", BeatGrid, Display, DisplaySettings, Export, Selected),
-            [AppPage.Ruler] = new VisualisePage("Ruler", VisualiseMode.Ruler,
-                "Phase 5 adds keyframes, so the ruler can change across the song, and handles to drag on the display.", BeatGrid, Display, DisplaySettings, Export, Selected),
+                "Phase 5 adds selecting syllables on the display, per-syllable styles and transitions, rhyme groups and row choice.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles),
+            [AppPage.Placement] = new VisualisePage("Placement", VisualiseMode.Placement,
+                "Later phases add more placement regimes, and switching between them during a song.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles),
             [AppPage.DrumEffects] = new VisualisePage("Drum effects", VisualiseMode.DrumEffects,
-                "Drum hit effects arrive in Phase 6, once drums are transcribed.", BeatGrid, Display, DisplaySettings, Export, Selected),
+                "Drum hit effects arrive in Phase 6, once drums are transcribed.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles),
             [AppPage.Background] = new VisualisePage("Background", VisualiseMode.Background,
-                "Phase 5 adds fonts and keyframed background colour.", BeatGrid, Display, DisplaySettings, Export, Selected),
+                "Phase 5 adds fonts and keyframed background colour.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles),
             [AppPage.Export] = new VisualisePage("Export", VisualiseMode.Export,
-                "Phase 6 adds text-only and drums-only layers; the browser gets H.264 export through WebCodecs later.", BeatGrid, Display, DisplaySettings, Export, Selected),
+                "Phase 6 adds text-only and drums-only layers; the browser gets H.264 export through WebCodecs later.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles),
             [AppPage.Settings] = ProjectStage,
             [AppPage.Debug] = new DebugPage(),
         };
@@ -80,6 +81,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public VerseSelection Selection { get; }
 
     public VerseSelectionViewModel Selected { get; }
+
+
+    public StylesViewModel Styles { get; }
 
     public SyllablesViewModel Syllables { get; }
 

@@ -15,7 +15,7 @@ public enum AppPage
     Syllables,
     Drums,
     Lyrics,
-    Ruler,
+    Placement,
     DrumEffects,
     Background,
     Export,
@@ -30,7 +30,7 @@ public sealed record TranscribePage(string Title, string Coming, BeatGridViewMod
 public enum VisualiseMode
 {
     Lyrics,
-    Ruler,
+    Placement,
     DrumEffects,
     Background,
     Export
@@ -48,11 +48,12 @@ public sealed record VisualisePage(
     DisplayEngine Display,
     DisplaySettingsViewModel Settings,
     ExportViewModel Export,
-    VerseSelectionViewModel Selected)
+    VerseSelectionViewModel Selected,
+    StylesViewModel Styles)
 {
     public bool IsExport => Mode == VisualiseMode.Export;
     public bool IsLyrics => Mode == VisualiseMode.Lyrics;
-    public bool IsRuler => Mode == VisualiseMode.Ruler;
+    public bool IsPlacement => Mode == VisualiseMode.Placement;
     public bool IsBackground => Mode == VisualiseMode.Background;
     public bool IsDrumEffects => Mode == VisualiseMode.DrumEffects;
 }

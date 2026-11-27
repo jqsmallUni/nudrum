@@ -291,6 +291,8 @@ Per-syllable style switches are the exception to "read per row". They are handle
 
 ### 5.2 The ruler: geometry
 
+> Superseded in Phase 5 by the placement regime (`Docs/placement algorithm.txt`, Phase 5 notes in §11). Kept for the ideas Phase 8 builds on.
+
 The ruler is the centre of the display. A precise definition:
 
 | Parameter | Meaning | Today's equivalent |
@@ -413,6 +415,8 @@ It also carries the hit-test regions, keyed by ID. Painting is a plain loop over
 
 ### 6.3 The row assigner
 
+> Written for the ruler. Since Phase 5, row choice belongs to the placement regime (`StandardRegime`); a cost-based assigner would be a new regime or replace the standard one's rule.
+
 **The problem.** Each word in *simple* mode goes on exactly one of its candidate rows (§5.2), and those choices decide where the visual lines break. The goal is to:
 
 - break where a listener hears a line end: end rhymes, punctuation, phrase ends and clause starts
@@ -480,6 +484,8 @@ The weights decide between them. If the user disagrees, pinning the row of a sin
 **When nothing fits.** A word can be longer than the screen, or have no candidate row because of where the ruler is. The word is then split across rows at a syllable boundary, and a `LayoutIssue` is shown in the editor so the user can adjust S or L there.
 
 ### 6.4 Automatic placement
+
+> Written for the ruler's placement. Since Phase 5 the camera of the placement regime does this job (see the Phase 5 notes in §11).
 
 **What it's for.** The spec asks for the ruler to adjust across the song so that the lyric currently animating always displays well on the active row. Lines start at different points in the bar and have different lengths. With one fixed placement, some lines would start too close to the right edge or run off it. Shifting the placement, which slides where the downbeat lands on screen, fixes this without changing the rhythm grid.
 
@@ -783,6 +789,19 @@ Each phase ends with something that runs.
 - **Stems**: vocal and drum stems are imported in Project settings, copied into the package, lined up with the mix automatically (onset-envelope cross-correlation, to 1 ms) and shown as waveform lanes; the offset can be nudged by hand.
 - Not yet: lead-in editing on the lane (the global lead-in setting still applies), and automatic alignment (Phase 7).
 
+**Phase 5 notes (done 2026-11-28).**
+- **The ruler was replaced by a placement regime** (`Docs/placement algorithm.txt`; `Wordrum.Layout/Placement`). A regime decides where things go and how the camera moves; the scene compiler gathers words and timing, asks the regime, then fits text, styles and rhyme bands. There is one regime, **Standard**: a grid with x in beats and y in rows, (0, 0) at each section's first downbeat. Rows come from a list of layouts (width, shift, repeat; the last repeats), and widths and shifts may be fractions of a beat: row k+1 starts `shift` beats left of where row k ended. The camera is a width plus left and right padding (in beats), as many rows tall as fit the screen, with the active row at a set height. It follows the rows alone, never the lyrics: it scrolls down to each row a lead-in before its first beat, and moves sideways only when a row's beat would leave its width. Row choice (pins win, phrases stay together, punctuation ends a line) is the Phase 2 rule moved into the regime; a pinned word no longer pushes later words onto its row. Simple/Loop is one setting for the whole regime; loop copies go on every row of the section where the camera shows the word while that row is on screen, including after sideways moves. The Ruler page is now the Placement page. §5.2, §6.3 and §6.4 describe the old ruler and are kept for Phase 8's ideas.
+- **Beat lines and the beat ruler.** Beat lines are drawn behind the text at each beat of the row the ruler is reading, within the camera's width (not its padding), bolder on each bar's downbeat; colours and thicknesses are placement settings. The beat ruler is a strip along the bottom (from the "Music ruler FINAL" designs): half-beat ticks, beats numbered by their place in the bar (the downbeat as 1, or the bar's number), the row's syllables as ticks rising from the bottom (stressed ones twice as tall) and a playhead. It moves to the next row only as that row's first syllable starts entering. Its colours, size and margins are placement settings.
+- **Styles and fonts.** Named styles (font, size, colour, weight, axis fitting) with a base style; a style for stressed syllables; a style per selected syllable. Fonts are installed families (the font menu shows each name in its own font) or font files, which are copied into the package's `fonts/` folder (on pick, or on the next save for files elsewhere on disk). Variants copy fonts with the audio.
+- **Selection and handles.** Click, Shift+click and double-click select syllables and words on the display. The Selection panel pins rows (Up/Down buttons and arrow keys, which may move words to rows that are off screen), splits and merges notes, sets a syllable's style and its rhyme group. Dragging a selected syllable's edges moves its note's start and end (quarter and triplet snapping, Shift for 1/48 beat). Rhyme groups are created, coloured and edited by hand, with one song-wide highlight padding.
+- **Stress.** The Syllables page has a Stressed toggle (S) for the selected notes, stored as each syllable's own correction; stressed notes have an amber bar in the rhythm grid.
+- **Show slide** draws syllables where they're sung (grid + slide) rather than on the grid; rows are still chosen from the grid. **Stretch** and **Typewriter** transitions were added in Phase 4.
+- **Variants**: *Create variant* makes a new package for another canvas shape (camera width scaled, row layouts kept, pins cleared) linked to its source; *Pull changes* copies the source's song (and optionally its look) in as one undoable change.
+- **Full screen** hides everything but the top bar (Esc to leave).
+- **Switched off for now** (`Wordrum.Core.Features`; code, model and tests kept, the hidden controls marked in the XAML): keyframes (every setting is one value for the whole song; the timeline keyframe lane was removed with the ruler) and phase styles (entering / sung / after styles; a syllable keeps one style). Per-syllable keyframes were not built.
+- **Persistence.** Schema 6 turns the ruler into the standard regime (its starting values become one row layout, the camera and padding; later keys are dropped) and moves the row mode from words to the regime; schema 7 splits the padding into left and right. The model's properties are `{ get; set; }`, not `init`: the source-generated reader set missing `init` properties to zero, so settings added after a file was saved came back as 0 or null.
+- Not yet: lead-in edited per syllable (the song-wide lead-in still applies), rhyme highlights sized for a syllable's other looks (moot while phase styles are off), and more regimes, or several in one song.
+
 | Phase | Deliverable | Contents |
 |---|---|---|
 | **0. Foundation** ✅ | Same app, new skeleton | Rename to Wordrum; split into projects, including the `Desktop` head and the platform interfaces (§2.1); Core model + ticks + `TempoMap`; `ProjectSession` + commands/undo; `.wordrum` save/load; legacy JSON importer; test projects |
@@ -790,10 +809,10 @@ Each phase ends with something that runs.
 | **2. Display engine v1** ✅ | A verse plays back in sync | `RulerGeometry`, ported `TextFitter`, simple row choice, scroll, 2–3 transitions, rhyme highlights; driven by legacy-imported syllables + manual beat grid. **`Browser` head smoke test**: the same verse plays in a browser tab |
 | **3. Export v1** ✅ | mp4 out | Offscreen frame loop → FFmpeg, combined layer with audio. Done early to prove that the renderer gives identical results every time |
 | **4. Lyrics + manual alignment** ✅ | New songs without legacy JSON | Lyrics stage (syllabification, phrases, editable syllable sounds), stem import, `SyllableLane` with onset/length/lead-in editing |
-| **5. Verse editor** | The main design screen | Mode switching, inspectors, overlays, `ParamTrack` keyframes + `KeyframeLane`, per-syllable tracks and phase styles, styles, fonts, manual rhyme group editing, row mode/choice, Stretch and Typewriter transitions, create variant |
+| **5. Verse editor** ✅ | The main design screen | Mode switching, inspectors, selection and handles, the placement regime (rows, camera, beat lines, beat ruler), styles and fonts, stress, manual rhyme group editing, row mode/choice, Stretch and Typewriter transitions, create variant. Keyframes and phase styles built, then switched off |
 | **6. Drums** | Drum lanes + visual effects | Kit/voices, DAW grid, quantise + swing, effect presets with seeded randomness, drum layer export (ProRes/PNG alpha) |
 | **7. Analysis** | Automatic first pass | Beat tracking, drum transcription, syllable alignment (stem first), CMUdict pronunciation + rhyme suggestions, pitch track; all as proposals |
-| **8. Automatic layout** | Good defaults with no manual layout work | `RowAssigner` dynamic programming (rhymes/clauses) with automatic placement (§6.4) |
+| **8. Automatic layout** | Good defaults with no manual layout work | `RowAssigner` dynamic programming (rhymes/clauses) with automatic placement (§6.4), as a placement regime |
 
 Phases 6 and 7 can run in either order, or overlap.
 

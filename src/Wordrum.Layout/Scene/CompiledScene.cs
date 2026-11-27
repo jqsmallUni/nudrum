@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 using SkiaSharp;
 using Wordrum.Core.Model;
 using Wordrum.Core.Time;
-using Wordrum.Layout.Ruler;
+using Wordrum.Layout.Placement;
 using Wordrum.Layout.Text;
 
 namespace Wordrum.Layout.Scene;
@@ -11,6 +11,11 @@ namespace Wordrum.Layout.Scene;
 /// Everything about the display that doesn't depend on the current time (Docs/PLAN.md §6.1). Immutable: the
 /// preview keeps drawing one scene while the next compiles, then swaps it in. All lengths are in canvas units
 /// (<see cref="Width"/> × <see cref="Height"/>); the painter scales them to the output size.
+/// <para>
+/// Positions are in world space: the placement regime's grid scaled to canvas units, <see cref="BeatWidth"/> per grid
+/// beat across and <see cref="RowSpacing"/> per grid row down. Each frame, the <see cref="Camera"/>'s rectangle at that
+/// time says which part of the world is on screen.
+/// </para>
 /// </summary>
 public sealed record CompiledScene(
     float Width,
@@ -20,46 +25,112 @@ public sealed record CompiledScene(
     ImmutableArray<CompiledRow> Rows,
     ImmutableArray<GlyphRun> Runs,
     ImmutableArray<RhymeBand> Bands,
-    ScrollCurve Scroll,
+    CameraPath Camera,
+    float BeatWidth,
     ImmutableArray<LayoutIssue> Issues,
     LyricDisplay Display,
-    RulerSettings Ruler,
-    TempoMap TempoMap)
+    TempoMap TempoMap,
+    BeatLineStyle? BeatLines = null,
+    RulerStyle? Ruler = null,
+    ImmutableArray<RowEntry> Entries = default)
 {
-    /// <summary>Distance between row baselines, in canvas units.</summary>
+    /// <summary>
+    /// The row the beat ruler (and the beat lines) read at a moment: the row of the syllable that most recently began
+    /// entering (its lead-in started). So the ruler moves on to a row only as that row's first syllable comes in.
+    /// Before any syllable, the first one's row; with no syllables, <paramref name="fallback"/>.
+    /// </summary>
+    public int RulerRowAt(double seconds, int fallback)
+    {
+        if (Entries.IsDefaultOrEmpty)
+            return fallback;
+        int lo = 0, hi = Entries.Length - 1, found = -1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (Entries[mid].Time <= seconds)
+            {
+                found = mid;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+        return Entries[Math.Max(0, found)].Row;
+    }
+
+    /// <summary>Distance between row baselines, in canvas units (one grid row).</summary>
     public float RowSpacing => (float)(Display.RowSpacing * Height);
 
     public static CompiledScene Empty(float width = 1920, float height = 1080) => new(
-        width, height, SKColors.Black, [], [], [], [], ScrollCurve.Empty, [], new LyricDisplay(), new RulerSettings(), new TempoMap());
+        width, height, SKColors.Black, [], [], [], [], CameraPath.Empty, width / (float)CameraPath.Empty.Width, [], new LyricDisplay(), new TempoMap());
 }
+
+/// <summary>
+/// The beat ruler's look: where the strip is on the canvas, its colours, and the typefaces for its numbers. What it
+/// shows (the active row's beats and syllables) is worked out each frame.
+/// </summary>
+public sealed record RulerStyle(
+    SKRect Strip,
+    SKColor Background,
+    SKColor Border,
+    SKColor BarLine,
+    SKColor BeatLine,
+    SKColor OffbeatLine,
+    SKColor BarLabel,
+    SKColor BeatLabel,
+    SKColor Stressed,
+    SKColor Unstressed,
+    SKColor Playhead,
+    SKTypeface LabelFace,
+    SKTypeface BarLabelFace,
+    bool BarNumbers = false);
+
+/// <summary>
+/// Beat lines behind the text, every <see cref="Spacing"/> beats of the active row: their colour and thickness in canvas
+/// units, and the bolder look of a bar's downbeat (<see cref="BarThickness"/> 0: none).
+/// </summary>
+public sealed record BeatLineStyle(double Spacing, SKColor Colour, float Thickness, SKColor BarColour = default, float BarThickness = 0);
+
+/// <summary>When a syllable on <see cref="Row"/> begins entering (its lead-in start, in seconds).</summary>
+public readonly record struct RowEntry(double Time, int Row);
 
 /// <summary>A syllable's times in seconds, with the tempo map already applied.</summary>
 public readonly record struct SyllableTiming(SyllableId Id, double LeadInStart, double Onset, double End);
 
 /// <summary>
-/// One row of the display. <see cref="BaselineY"/> is in scroll space: row <see cref="Index"/> × the row spacing.
-/// <see cref="ActiveFrom"/> is when the row becomes the active row (NaN for a row with no lyrics), and
+/// One row of the display. <see cref="BaselineY"/> is in world space (the row's grid y × the row spacing).
+/// <see cref="ActiveFrom"/> is when the row becomes the active row (a lead-in before its first beat), and
 /// <see cref="HiddenFrom"/> when a later section that starts on a clear screen removes it.
 /// </summary>
+/// <param name="IndexInSection">The row's number within its section, from 0 (what a pinned row refers to).</param>
+/// <param name="StartBeat">The row's first beat (song beats), at grid x <paramref name="StartX"/>.</param>
 public sealed record CompiledRow(
     int Index,
     SectionId Section,
-    RowFrame Frame,
-    float BeatWidth,
+    int IndexInSection,
     float BaselineY,
     double ActiveFrom,
     double HiddenFrom,
-    ImmutableArray<RulerMark> Marks,
     ImmutableArray<int> Runs,
-    ImmutableArray<int> Bands);
+    ImmutableArray<int> Bands,
+    double StartBeat = 0,
+    double StartX = 0)
+{
+    /// <summary>The grid x at which this row shows song beat <paramref name="beat"/>.</summary>
+    public double XOf(double beat) => StartX + (beat - StartBeat);
 
-/// <summary>A beat line on a row, at <see cref="OffsetX"/> from the placement line.</summary>
-public readonly record struct RulerMark(float OffsetX, bool IsBar);
+    /// <summary>The song beat this row shows at grid x <paramref name="x"/>.</summary>
+    public double BeatAt(double x) => StartBeat + (x - StartX);
+}
 
 /// <summary>
-/// One drawn copy of a syllable. A loop-mode word has a copy on every row it fits; <see cref="IsPrimary"/> marks
-/// the copy on its chosen row, which is the one that decides when the row becomes active.
-/// <see cref="OffsetX"/> is the slot's left edge relative to the placement line.
+/// One drawn copy of a syllable. A loop-mode word has a copy on several rows; <see cref="IsPrimary"/> marks the copy
+/// on its chosen row. <see cref="X"/> is the slot's left edge in world space.
+/// <see cref="Text"/> and <see cref="Fill"/> are how it looks after it's sung (and the default); a syllable whose style
+/// changes while it enters or is sung has those looks fitted too (<see cref="Entering"/>, <see cref="Sung"/>), each in
+/// the same slot, so nothing around it moves.
 /// </summary>
 public sealed record GlyphRun(
     int Index,
@@ -68,12 +139,27 @@ public sealed record GlyphRun(
     int Timing,
     int Row,
     bool IsPrimary,
-    float OffsetX,
+    float X,
     float SlotWidth,
     FittedText Text,
-    SKColor Fill);
+    SKColor Fill,
+    RunLook? Entering = null,
+    RunLook? Sung = null,
+    bool Stressed = false)
+{
+    /// <summary>The look at a moment: entering until it's sung, sung until it ends, then the resting look.</summary>
+    public RunLook LookAt(double seconds, SyllableTiming timing) =>
+        seconds < timing.Onset ? Entering ?? Resting
+        : seconds < timing.End ? Sung ?? Resting
+        : Resting;
 
-/// <summary>A rhyme highlight behind one run. <see cref="Rect"/> is relative to the placement line and the row's baseline.</summary>
+    public RunLook Resting => new(Text, Fill);
+}
+
+/// <summary>A syllable fitted in one style: its text and colour.</summary>
+public sealed record RunLook(FittedText Text, SKColor Fill);
+
+/// <summary>A rhyme highlight behind one run. <see cref="Rect"/> is in world x, and relative to the row's baseline in y.</summary>
 public sealed record RhymeBand(int Run, RhymeGroupId Group, SKRect Rect, SKColor Colour);
 
 /// <summary>Something the layout couldn't do well, shown to the user.</summary>

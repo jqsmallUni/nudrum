@@ -99,7 +99,7 @@ public static class ProjectCommands
         {
             Typography typography = project.Visualisation.Look.Typography;
             ImmutableArray<LyricStyle> styles = typography.Styles.IsDefault ? [] : typography.Styles;
-            LyricStyle current = styles.IsEmpty ? new LyricStyle { Name = "Default" } : styles[0];
+            LyricStyle current = styles.IsEmpty ? new LyricStyle { Name = "Base" } : styles[0];
             LyricStyle updated = update(current);
             if (updated == current)
                 return project;
@@ -137,16 +137,16 @@ public static class ProjectCommands
         });
 
     /// <summary>Changes the ruler tracks.</summary>
-    public static IEditCommand SetRuler(Func<RulerSettings, RulerSettings> update, string name = "Edit ruler") => new EditCommand(
+    public static IEditCommand SetPlacement(Func<PlacementSettings, PlacementSettings> update, string name = "Edit placement") => new EditCommand(
         name,
         ChangeScope.Layout,
         project =>
         {
             VisualLayout layout = project.Visualisation.Layout;
-            RulerSettings updated = update(layout.Ruler);
-            return updated == layout.Ruler
+            PlacementSettings updated = update(layout.Placement);
+            return updated == layout.Placement
                 ? project
-                : project with { Visualisation = project.Visualisation with { Layout = layout with { Ruler = updated } } };
+                : project with { Visualisation = project.Visualisation with { Layout = layout with { Placement = updated } } };
         });
 
     public static IEditCommand MoveSyllable(SyllableId id, Tick onset, Tick duration) => new EditCommand(

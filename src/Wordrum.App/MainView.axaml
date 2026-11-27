@@ -47,7 +47,7 @@
     <DataTemplate DataType="shell:DebugPage"><views:DebugOutputView /></DataTemplate>
   </UserControl.DataTemplates>
 
-  <Grid Margin="8">
+  <Grid x:Name="Root" Margin="8">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="60" MinWidth="56" MaxWidth="240" />
       <ColumnDefinition Width="8" />
@@ -55,7 +55,7 @@
     </Grid.ColumnDefinitions>
 
     <!-- ============ Menu: icons only (names are tooltips), groups separated by lines ============ -->
-    <Border x:Name="Menu" Classes="panel" Background="{StaticResource Bg.Sidebar}" Padding="6,16,6,12">
+    <Border x:Name="Menu" Classes="panel" Background="{StaticResource Bg.Sidebar}" Padding="6,16,6,12" IsVisible="{Binding !DisplaySettings.IsFullscreen}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Top" Classes="brand" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,0,0,6" ToolTip.Tip="{Binding ProjectLabel}">
           <Border Width="32" Height="32" CornerRadius="8" Background="{StaticResource Accent.Brand}">
@@ -148,10 +148,10 @@
               <TextBlock Classes="navlabel" Text="Lyrics" />
             </StackPanel>
           </RadioButton>
-          <RadioButton Classes="nav" GroupName="Pages" ToolTip.Tip="Ruler" AutomationProperties.Name="Ruler" IsChecked="{Binding CurrentPage, Converter={x:Static shell:PageEqualsConverter.Instance}, ConverterParameter={x:Static shell:AppPage.Ruler}}">
+          <RadioButton Classes="nav" GroupName="Pages" ToolTip.Tip="Placement" AutomationProperties.Name="Placement" IsChecked="{Binding CurrentPage, Converter={x:Static shell:PageEqualsConverter.Instance}, ConverterParameter={x:Static shell:AppPage.Placement}}">
             <StackPanel Orientation="Horizontal" Spacing="12">
-              <controls:LucideIcon Data="{StaticResource Icon.Ruler}" Width="20" Height="20" />
-              <TextBlock Classes="navlabel" Text="Ruler" />
+              <controls:LucideIcon Data="{StaticResource Icon.LayoutGrid}" Width="20" Height="20" />
+              <TextBlock Classes="navlabel" Text="Placement" />
             </StackPanel>
           </RadioButton>
           <RadioButton Classes="nav" GroupName="Pages" ToolTip.Tip="Drum effects" AutomationProperties.Name="Drum effects" IsChecked="{Binding CurrentPage, Converter={x:Static shell:PageEqualsConverter.Instance}, ConverterParameter={x:Static shell:AppPage.DrumEffects}}">
@@ -172,7 +172,7 @@
     </Border>
 
     <!-- ============ Workspace ============ -->
-    <GridSplitter Grid.Column="1" ToolTip.Tip="Drag to widen the menu; wide enough shows the labels" />
+    <GridSplitter Grid.Column="1" ToolTip.Tip="Drag to widen the menu; wide enough shows the labels" IsVisible="{Binding !DisplaySettings.IsFullscreen}" />
 
     <Grid Grid.Column="2" RowDefinitions="Auto,*,Auto" RowSpacing="8">
 

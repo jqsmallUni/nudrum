@@ -1,17 +1,17 @@
+using System.Collections.ObjectModel;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
-using Wordrum.Core.Time;
 
 namespace Wordrum.App.Stages.Visualise;
 
 /// <summary>
-/// The Visualise inspectors' settings: ruler, lyric display, style and canvas. Each value is read from the current
-/// project and each change is an undoable command. Ruler values are keyframed: the inspector shows and edits the values
-/// at the playhead's bar. The other settings are one value for the whole song.
+/// The Visualise inspectors' settings: placement, lyric display, style and canvas. Each value is read from the current
+/// project and each change is an undoable command. Every setting is one value for the whole song (keyframes are off for
+/// now).
 /// </summary>
 public sealed partial class DisplaySettingsViewModel : ObservableObject
 {
@@ -23,18 +23,20 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
         workspace.ProjectChanged += (_, e) =>
         {
             if (e.Kind == ChangeKind.Replace || (e.Scope & (ChangeScope.Layout | ChangeScope.Look)) != 0)
+            {
+                SyncRowPatterns();
                 OnPropertyChanged(string.Empty);
+            }
         };
         workspace.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ProjectWorkspace.HasProject))
+            {
+                SyncRowPatterns();
                 OnPropertyChanged(string.Empty);
+            }
         };
-        workspace.Transport.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(Transport.PositionSeconds))
-                OnPlayheadMoved();
-        };
+        SyncRowPatterns();
     }
 
     public ProjectWorkspace Workspace => workspace;
@@ -42,108 +44,302 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
     public bool HasProject => workspace.HasProject;
 
     private Visualisation Vis => workspace.Project?.Visualisation ?? new Visualisation();
-    private RulerSettings Ruler => Vis.Layout.Ruler;
+    private StandardRegimeSettings Standard => Vis.Layout.Placement.Standard;
     private LyricDisplay Display => Vis.Look.LyricDisplay;
     private LyricStyle Style => Vis.Look.Typography.Styles.IsDefaultOrEmpty ? new LyricStyle() : Vis.Look.Typography.Styles[0];
     private CanvasSettings Canvas => Vis.Layout.Canvas;
 
-    // ---------- Ruler ----------
-    // Ruler values can change across the song. The inspector shows the values in force at the playhead's beat; editing
-    // one changes it from the key before the playhead up to the next key. ◆ adds a key on the playhead's beat (or
-    // removes the key that's there).
+    // ---------- Full screen ----------
 
-    /// <summary>The beat the playhead is on (rounded down): where ◆ puts a key.</summary>
-    public Tick KeyTick
+    /// <summary>The preview fills the window: only the top bar stays; the menu, timeline and inspector are hidden.</summary>
+    [ObservableProperty]
+    private bool isFullscreen;
+
+    [RelayCommand]
+    private void ToggleFullscreen() => IsFullscreen = !IsFullscreen;
+
+    // ---------- Variants ----------
+
+    /// <summary>A canvas shape a variant can be made for.</summary>
+    public sealed record Shape(string Label, int Width, int Height)
     {
-        get
+        public override string ToString() => $"{Label}  ({Width}×{Height})";
+    }
+
+    public Shape[] VariantShapes { get; } =
+    [
+        new("9:16", 1080, 1920),
+        new("1:1", 1080, 1080),
+        new("4:5", 1080, 1350),
+        new("16:9", 1920, 1080)
+    ];
+
+    [ObservableProperty]
+    private Shape? variantShape;
+
+    /// <summary>Whether Pull changes also brings the source's look (styles, transitions, rhyme colours).</summary>
+    [ObservableProperty]
+    private bool pullIncludesLook = true;
+
+    public bool IsVariant => workspace.IsVariant;
+
+    /// <summary>"Variant of …" for a variant.</summary>
+    public string VariantText => workspace.Project?.Meta.VariantOf is { } link
+        ? $"This is a variant of {(link.Path.Length > 0 ? System.IO.Path.GetFileNameWithoutExtension(link.Path) : "another project")}. Its layout (canvas, placement, pinned rows) is its own."
+        : "Make a copy of this project for another screen shape. The copy keeps a link here, so it can pull later changes to the song.";
+
+    [RelayCommand]
+    private Task CreateVariant()
+    {
+        Shape shape = VariantShape ?? VariantShapes[0];
+        return workspace.CreateVariantAsync(shape.Width, shape.Height, shape.Label);
+    }
+
+    [RelayCommand]
+    private Task PullFromSource() => workspace.PullFromSourceAsync(PullIncludesLook);
+
+    // ---------- Placement ----------
+    // The placement regime decides where the lyrics go and how the camera moves (Docs/placement algorithm.txt). There
+    // is one regime for now, the standard one: rows of beats, each shifted against the one before.
+
+    public PlacementRegimeKind[] Regimes { get; } = Enum.GetValues<PlacementRegimeKind>();
+
+    public PlacementRegimeKind Regime
+    {
+        get => Vis.Layout.Placement.Regime;
+        set
         {
-            if (workspace.Project?.Song.TempoMap is not { HasGrid: true } map)
-                return Tick.Zero;
-            double beat = map.BeatAtSeconds(workspace.Transport.PositionSeconds);
-            return Tick.FromBeats(Math.Max(0, Math.Floor(beat + 1e-6)));
+            if (value != Vis.Layout.Placement.Regime)
+                workspace.Execute(ProjectCommands.SetPlacement(p => p with { Regime = value }, "Set placement regime"));
         }
     }
 
-    /// <summary>"Values at bar 12, beat 3" for the inspector.</summary>
-    public string KeyBarText
+    /// <summary>The standard regime's row layouts, in order (the last repeats for the rest of the song).</summary>
+    public ObservableCollection<RowPatternItem> RowPatterns { get; } = [];
+
+    /// <summary>Brings <see cref="RowPatterns"/> up to date in place: existing items are updated, extras added or removed.</summary>
+    private void SyncRowPatterns()
     {
-        get
+        var patterns = Standard.Rows.IsDefaultOrEmpty ? [new RowPattern()] : Standard.Rows.ToArray();
+        int firstRow = 0;
+        for (int i = 0; i < patterns.Length; i++)
         {
-            if (workspace.Project?.Song.TempoMap is not { HasGrid: true } map)
-                return "";
-            BarPosition where = map.BarAt(KeyTick);
-            int keys = Enum.GetValues<RulerParam>().Sum(p => Math.Max(0, KeyframeCommands.Track(Ruler, p).Keys.Length - 1));
-            return $"Values at bar {where.Bar}, beat {where.BeatInBar + 1} (the playhead's beat). ◆ adds a key there; " +
-                   (keys == 0 ? "each value is the same for the whole song now." : $"{keys} key{(keys == 1 ? "" : "s")} so far, shown on the timeline.");
+            bool isLast = i == patterns.Length - 1, removable = patterns.Length > 1;
+            if (i < RowPatterns.Count)
+                RowPatterns[i].Update(i, patterns[i], firstRow, isLast, removable);
+            else
+                RowPatterns.Add(new RowPatternItem(this, i, patterns[i], firstRow, isLast, removable));
+            firstRow += Math.Max(1, patterns[i].Repeat);
         }
+        while (RowPatterns.Count > patterns.Length)
+            RowPatterns.RemoveAt(RowPatterns.Count - 1);
     }
 
-    private double RulerValue(RulerParam param) => KeyframeCommands.ValueAt(Ruler, param, KeyTick);
-
-    private void SetRulerValue(RulerParam param, double value)
+    /// <summary>Changes one row layout.</summary>
+    public void SetRowPattern(int index, Func<RowPattern, RowPattern> change, string name) => SetStandard(s =>
     {
-        if (Math.Abs(RulerValue(param) - value) > 1e-9)
-            workspace.Execute(KeyframeCommands.SetValueAt(param, KeyTick, value));
+        var rows = s.Rows.IsDefaultOrEmpty ? [new RowPattern()] : s.Rows;
+        return index < 0 || index >= rows.Length ? s : s with { Rows = rows.SetItem(index, change(rows[index])) };
+    }, name);
+
+    /// <summary>Removes one row layout; there is always at least one.</summary>
+    public void RemoveRowPattern(int index) => SetStandard(s =>
+        s.Rows.Length <= 1 || index < 0 || index >= s.Rows.Length ? s : s with { Rows = s.Rows.RemoveAt(index) }, "Remove row layout");
+
+    /// <summary>Adds a row layout after the last, the same as it (so nothing moves until it's changed).</summary>
+    [RelayCommand]
+    private void AddRowPattern() => SetStandard(s =>
+    {
+        var rows = s.Rows.IsDefaultOrEmpty ? [new RowPattern()] : s.Rows;
+        return s with { Rows = rows.Add(rows[^1] with { Repeat = 1 }) };
+    }, "Add row layout");
+
+    /// <summary>How many beats of a row the camera keeps in view.</summary>
+    public decimal CameraWidth
+    {
+        get => (decimal)Standard.CameraWidth;
+        set => SetStandard(s => s with { CameraWidth = Math.Max(0.25, (double)value) }, "Set camera width");
     }
 
-    private bool HasKeyHere(RulerParam param) => KeyTick > Tick.Zero && KeyframeCommands.Track(Ruler, param).KeyAt(KeyTick) is not null;
-
-    /// <summary>Beats across the screen (S).</summary>
-    public decimal ScreenWidth
+    /// <summary>Beats of padding the camera shows left of its width.</summary>
+    public decimal CameraPaddingLeft
     {
-        get => (decimal)RulerValue(RulerParam.ScreenWidth);
-        set => SetRulerValue(RulerParam.ScreenWidth, (double)value);
+        get => (decimal)Standard.CameraPaddingLeft;
+        set => SetStandard(s => s with { CameraPaddingLeft = Math.Max(0, (double)value) }, "Set left padding");
     }
 
-    /// <summary>Beats between rows (L).</summary>
-    public decimal LoopWidth
+    /// <summary>Beats of padding the camera shows right of its width.</summary>
+    public decimal CameraPaddingRight
     {
-        get => (decimal)RulerValue(RulerParam.LoopWidth);
-        set => SetRulerValue(RulerParam.LoopWidth, (double)value);
-    }
-
-    /// <summary>Beat-widths from the left edge of the screen to each row's first downbeat.</summary>
-    public decimal DownbeatBeats
-    {
-        get => Math.Round((decimal)Math.Clamp(RulerValue(RulerParam.Downbeat), 0, RulerValue(RulerParam.ScreenWidth)), 3);
-        set => SetRulerValue(RulerParam.Downbeat, Math.Clamp((double)value, 0, RulerValue(RulerParam.ScreenWidth)));
+        get => (decimal)Standard.CameraPaddingRight;
+        set => SetStandard(s => s with { CameraPaddingRight = Math.Max(0, (double)value) }, "Set right padding");
     }
 
     /// <summary>Where the active row sits down the screen, in percent.</summary>
-    public decimal VerticalPercent
+    public decimal ActiveRowPercent
     {
-        get => Percent(RulerValue(RulerParam.VerticalPosition));
-        set => SetRulerValue(RulerParam.VerticalPosition, (double)value / 100);
+        get => Percent(Standard.ActiveRowPosition);
+        set => SetStandard(s => s with { ActiveRowPosition = Math.Clamp((double)value / 100, 0, 1) }, "Set active row height");
     }
 
-    public bool ScreenWidthKeyed => HasKeyHere(RulerParam.ScreenWidth);
-    public bool LoopWidthKeyed => HasKeyHere(RulerParam.LoopWidth);
-    public bool DownbeatKeyed => HasKeyHere(RulerParam.Downbeat);
-    public bool VerticalKeyed => HasKeyHere(RulerParam.VerticalPosition);
-
-    /// <summary>◆: adds a key at the playhead's bar, or removes the key that's there. The parameter is a <see cref="RulerParam"/> name.</summary>
-    [RelayCommand]
-    private void ToggleKey(string param)
+    /// <summary>The colour of the beat lines behind the text.</summary>
+    public string BeatLineColour
     {
-        RulerParam which = Enum.Parse<RulerParam>(param);
-        Tick at = KeyTick;
-        if (at == Tick.Zero)
-            return; // the start of the song holds the starting value; it is always there
-        workspace.Execute(HasKeyHere(which) ? KeyframeCommands.DeleteKey(which, at) : KeyframeCommands.AddKey(which, at));
+        get => Standard.BeatLineColour;
+        set
+        {
+            if (TryNormaliseColour(value, out string colour))
+                SetStandard(s => s with { BeatLineColour = colour }, "Set beat line colour");
+            else
+                OnPropertyChanged();
+        }
     }
 
-    private Tick lastKeyTick = Tick.Zero;
-
-    /// <summary>The playhead moved: when it enters another bar, the ruler values shown change.</summary>
-    private void OnPlayheadMoved()
+    /// <summary>How thick the beat lines are, in canvas pixels (0 hides them).</summary>
+    public decimal BeatLineThickness
     {
-        Tick now = KeyTick;
-        if (now == lastKeyTick)
-            return;
-        lastKeyTick = now;
-        foreach (string name in new[] { nameof(KeyTick), nameof(KeyBarText), nameof(ScreenWidth), nameof(LoopWidth), nameof(DownbeatBeats),
-                     nameof(VerticalPercent), nameof(ScreenWidthKeyed), nameof(LoopWidthKeyed), nameof(DownbeatKeyed), nameof(VerticalKeyed) })
-            OnPropertyChanged(name);
+        get => (decimal)Standard.BeatLineThickness;
+        set => SetStandard(s => s with { BeatLineThickness = Math.Max(0, (double)value) }, "Set beat line thickness");
+    }
+
+    // ---------- Beat ruler ----------
+    // The strip along the bottom showing the active row's beats and syllables.
+
+    private BeatRulerSettings RulerSettings => Standard.Ruler;
+
+    private void SetRuler(Func<BeatRulerSettings, BeatRulerSettings> update, string name) => SetStandard(s => s with { Ruler = update(s.Ruler) }, name);
+
+    private void SetRulerColour(string? value, Func<BeatRulerSettings, string, BeatRulerSettings> update, string name, [System.Runtime.CompilerServices.CallerMemberName] string property = "")
+    {
+        if (TryNormaliseColour(value, out string colour))
+            SetRuler(r => update(r, colour), "Set " + name);
+        else
+            OnPropertyChanged(property);
+    }
+
+    public bool RulerVisible
+    {
+        get => RulerSettings.Visible;
+        set => SetRuler(r => r with { Visible = value }, value ? "Show the beat ruler" : "Hide the beat ruler");
+    }
+
+    /// <summary>Label each bar's downbeat with the bar's number rather than "1".</summary>
+    public bool RulerBarNumbers
+    {
+        get => RulerSettings.BarNumbers;
+        set => SetRuler(r => r with { BarNumbers = value }, value ? "Show bar numbers on the ruler" : "Show 1 on each downbeat");
+    }
+
+    /// <summary>The strip's height, in percent of the screen height.</summary>
+    public decimal RulerHeightPercent
+    {
+        get => Percent(RulerSettings.Height);
+        set => SetRuler(r => r with { Height = Math.Max(0.01, (double)value / 100) }, "Set ruler height");
+    }
+
+    public decimal RulerBottomPercent
+    {
+        get => Percent(RulerSettings.BottomMargin);
+        set => SetRuler(r => r with { BottomMargin = Math.Max(0, (double)value / 100) }, "Set ruler bottom margin");
+    }
+
+    public decimal RulerSidePercent
+    {
+        get => Percent(RulerSettings.SideMargin);
+        set => SetRuler(r => r with { SideMargin = Math.Max(0, (double)value / 100) }, "Set ruler side margin");
+    }
+
+    public string RulerBackground
+    {
+        get => RulerSettings.Background;
+        set => SetRulerColour(value, (r, c) => r with { Background = c }, "ruler background");
+    }
+
+    public string RulerBorder
+    {
+        get => RulerSettings.Border;
+        set => SetRulerColour(value, (r, c) => r with { Border = c }, "ruler border");
+    }
+
+    public string RulerBarLine
+    {
+        get => RulerSettings.BarLine;
+        set => SetRulerColour(value, (r, c) => r with { BarLine = c }, "bar line colour");
+    }
+
+    public string RulerBeatLine
+    {
+        get => RulerSettings.BeatLine;
+        set => SetRulerColour(value, (r, c) => r with { BeatLine = c }, "beat tick colour");
+    }
+
+    public string RulerOffbeatLine
+    {
+        get => RulerSettings.OffbeatLine;
+        set => SetRulerColour(value, (r, c) => r with { OffbeatLine = c }, "off-beat tick colour");
+    }
+
+    public string RulerBarLabel
+    {
+        get => RulerSettings.BarLabel;
+        set => SetRulerColour(value, (r, c) => r with { BarLabel = c }, "bar number colour");
+    }
+
+    public string RulerBeatLabel
+    {
+        get => RulerSettings.BeatLabel;
+        set => SetRulerColour(value, (r, c) => r with { BeatLabel = c }, "beat number colour");
+    }
+
+    public string RulerStressed
+    {
+        get => RulerSettings.Stressed;
+        set => SetRulerColour(value, (r, c) => r with { Stressed = c }, "stressed syllable colour");
+    }
+
+    public string RulerUnstressed
+    {
+        get => RulerSettings.Unstressed;
+        set => SetRulerColour(value, (r, c) => r with { Unstressed = c }, "unstressed syllable colour");
+    }
+
+    public string RulerPlayhead
+    {
+        get => RulerSettings.Playhead;
+        set => SetRulerColour(value, (r, c) => r with { Playhead = c }, "playhead colour");
+    }
+
+    /// <summary>The colour of the bolder lines on each bar's downbeat.</summary>
+    public string BarLineColour
+    {
+        get => Standard.BarLineColour;
+        set
+        {
+            if (TryNormaliseColour(value, out string colour))
+                SetStandard(s => s with { BarLineColour = colour }, "Set bar line colour");
+            else
+                OnPropertyChanged();
+        }
+    }
+
+    /// <summary>How thick the downbeat lines are, in canvas pixels (0: like the other beats).</summary>
+    public decimal BarLineThickness
+    {
+        get => (decimal)Standard.BarLineThickness;
+        set => SetStandard(s => s with { BarLineThickness = Math.Max(0, (double)value) }, "Set bar line thickness");
+    }
+
+    public RowMode[] RowModes { get; } = Enum.GetValues<RowMode>();
+
+    /// <summary>Simple: each word on one row. Loop: each word also on every other row it overlaps.</summary>
+    public RowMode RowMode
+    {
+        get => Standard.RowMode;
+        set
+        {
+            if (value != Standard.RowMode)
+                SetStandard(s => s with { RowMode = value }, value == RowMode.Loop ? "Words on every row" : "Words on one row");
+        }
     }
 
     // ---------- Lyric display ----------
@@ -173,6 +369,20 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
         set => SetDisplay(d => d with { DefaultLeadInBeats = (double)value }, "Set lead-in");
     }
 
+    /// <summary>Draw syllables where they're sung (grid + slide) rather than on the grid.</summary>
+    public bool ShowSlide
+    {
+        get => Display.ShowSlide;
+        set => SetDisplay(d => d with { ShowSlide = value }, value ? "Show slide" : "Hide slide");
+    }
+
+    /// <summary>Space every rhyme highlight gets around its text, in percent of the screen height.</summary>
+    public decimal RhymePaddingPercent
+    {
+        get => Percent(Display.RhymePadding);
+        set => SetDisplay(d => d with { RhymePadding = (double)value / 100 }, "Set rhyme padding");
+    }
+
     public decimal WordGapBeats
     {
         get => (decimal)Display.WordGapBeats;
@@ -185,32 +395,19 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
         set => SetDisplay(d => d with { RowSpacing = (double)value / 100 }, "Set row spacing");
     }
 
-    public RowMode[] RowModes { get; } = Enum.GetValues<RowMode>();
+    /// <summary>How many words are pinned to a row.</summary>
+    public int PinnedWords => Vis.Layout.WordRows.Count;
 
-    /// <summary>The row mode of every word without its own setting.</summary>
-    public RowMode RowMode
+    public string PinnedWordsText => PinnedWords switch
     {
-        get => Display.RowMode;
-        set
-        {
-            if (value != Display.RowMode)
-                SetDisplay(d => d with { RowMode = value }, value == RowMode.Loop ? "Words on every row" : "Words on one row");
-        }
-    }
-
-    /// <summary>How many words have their own row mode or pinned row.</summary>
-    public int WordOverrides => Vis.Layout.WordRows.Count;
-
-    public string WordOverridesText => WordOverrides switch
-    {
-        0 => "No words have their own row setting.",
-        1 => "1 word has its own row mode or pinned row.",
-        _ => $"{WordOverrides} words have their own row mode or pinned row."
+        0 => "No words are pinned to a row.",
+        1 => "1 word is pinned to a row.",
+        _ => $"{PinnedWords} words are pinned to a row."
     };
 
-    /// <summary>Applies the row mode to every word, clearing words' own row modes and pinned rows.</summary>
+    /// <summary>Unpins every word, so the row choice places them all.</summary>
     [RelayCommand]
-    private void ApplyRowModeToAll() => workspace.Execute(VerseCommands.SetRowModeForAll(RowMode));
+    private void ClearPins() => workspace.Execute(VerseCommands.ClearPins());
 
     public decimal HistoryRows
     {
@@ -324,7 +521,8 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
 
     // ---------- Helpers ----------
 
-    private void SetRuler(Func<RulerSettings, RulerSettings> update, string name) => workspace.Execute(ProjectCommands.SetRuler(update, name));
+    private void SetStandard(Func<StandardRegimeSettings, StandardRegimeSettings> update, string name) =>
+        workspace.Execute(ProjectCommands.SetPlacement(p => p with { Standard = update(p.Standard) }, name));
 
     private void SetDisplay(Func<LyricDisplay, LyricDisplay> update, string name) => workspace.Execute(ProjectCommands.SetLyricDisplay(update, name));
 

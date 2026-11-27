@@ -240,9 +240,73 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
 
         await RunBusyAsync("Saving…", async () =>
         {
+            await EmbedFontsAsync(Storage, Storage);
             await SaveSnapshotAsync();
             Status = $"Saved {Storage.DisplayName}.";
         });
+    }
+
+    // ---------- Fonts in the package ----------
+
+    /// <summary>
+    /// Copies a font file into the project package and returns the path to store (fonts/…), so the project carries its
+    /// fonts to other computers. Before the project is a package, it returns the file's own path; saving copies it in.
+    /// </summary>
+    public async Task<string?> ImportFontAsync(IStorageFile file)
+    {
+        string? localPath = file.TryGetLocalPath();
+        if (Storage is not { CanSave: true } storage)
+            return localPath;
+        try
+        {
+            await using Stream source = await file.OpenReadAsync();
+            return await storage.ImportFileAsync(source, file.Name, ProjectPackage.FontsFolderName);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            DebugOutput.WriteLine(e);
+            Report($"The font couldn't be copied into the project ({e.Message}); it's used from where it is.");
+            return localPath;
+        }
+    }
+
+    /// <summary>
+    /// Copies every font file the open project uses into <paramref name="target"/>'s fonts folder: files elsewhere on
+    /// disk, and (when the target is another package) files in <paramref name="source"/>'s package. The fonts are then
+    /// pointed at their copies, in one undoable change.
+    /// </summary>
+    private async Task EmbedFontsAsync(IProjectStorage source, IProjectStorage target)
+    {
+        if (Session?.Current.Visualisation.Look.Typography.Fonts is not { IsDefaultOrEmpty: false } fonts)
+            return;
+        Dictionary<FontId, string> copied = await CopyFontsAsync(fonts, source, target);
+        if (copied.Count > 0)
+            Execute(StyleCommands.SetFontPaths(copied));
+    }
+
+    /// <summary>Copies font files into <paramref name="target"/> and returns each copied font's new path.</summary>
+    private async Task<Dictionary<FontId, string>> CopyFontsAsync(IEnumerable<FontRef> fonts, IProjectStorage source, IProjectStorage target)
+    {
+        var copied = new Dictionary<FontId, string>();
+        foreach (FontRef font in fonts.Where(f => f.Path.Length > 0))
+        {
+            bool onDisk = Path.IsPathRooted(font.Path);
+            if (!onDisk && ReferenceEquals(source, target))
+                continue; // already in this package
+            try
+            {
+                if (onDisk && !File.Exists(font.Path))
+                    continue;
+                await using Stream from = onDisk ? File.OpenRead(font.Path) : await source.OpenFileAsync(font.Path);
+                copied[font.Id] = await target.ImportFileAsync(from, Path.GetFileName(font.Path), ProjectPackage.FontsFolderName);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or FileNotFoundException)
+            {
+                DebugOutput.WriteLine(e);
+                Report($"The font {Path.GetFileName(font.Path)} couldn't be copied into the project ({e.Message}).");
+            }
+        }
+        return copied;
     }
 
     private async Task SaveSnapshotAsync()
@@ -359,9 +423,102 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
             }
         }
 
+        await EmbedFontsAsync(Storage, target);
         Storage = target;
         await SaveSnapshotAsync();
         Status = $"Saved as {target.DisplayName}.";
+    }
+
+    // ---------- Aspect-ratio variants (Docs/PLAN.md §5.3) ----------
+
+    /// <summary>True when the open project is a variant of another, so it can pull that project's changes.</summary>
+    public bool IsVariant => Session?.Current.Meta.VariantOf is not null;
+
+    /// <summary>
+    /// Creates a variant of the open project for another canvas shape, as a new project package (with the audio and stems
+    /// copied in), and opens it. The open project is saved first, so the variant and its source start the same.
+    /// </summary>
+    public async Task CreateVariantAsync(int width, int height, string label)
+    {
+        if (ui is null || Session is null || Storage is null)
+            return;
+        if (!Storage.CanSave)
+        {
+            Status = "Save this verse as a Wordrum project first; a variant keeps a link to the project it came from.";
+            return;
+        }
+        if (Session.IsDirty)
+            await RunBusyAsync("Saving…", SaveSnapshotAsync);
+
+        Project source = Session.Current;
+        IProjectStorage sourceStorage = Storage;
+        IProjectStorage? target = await RunGuardedAsync(() => platform.PickNewProjectAsync(ui.StorageProvider, $"{source.Meta.Name} {label}"));
+        if (target is null)
+            return;
+
+        await RunBusyAsync($"Creating the {label} variant…", async () =>
+        {
+            Project variant = VariantCommands.MakeVariant(source, width, height, target.DisplayName, sourceStorage.Location);
+            if (variant.Song.Audio is { } audio)
+            {
+                async Task<string> Copy(string path)
+                {
+                    string folder = Path.GetDirectoryName(path)?.Replace('\\', '/') is { Length: > 0 } f ? f : ProjectPackage.AudioFolderName;
+                    await using Stream from = await sourceStorage.OpenFileAsync(path);
+                    return await target.ImportFileAsync(from, Path.GetFileName(path), folder);
+                }
+                try
+                {
+                    Stems stems = audio.Stems;
+                    if (stems.Vocals is { } vocals)
+                        stems = stems with { Vocals = vocals with { Path = await Copy(vocals.Path) } };
+                    if (stems.Drums is { } drums)
+                        stems = stems with { Drums = drums with { Path = await Copy(drums.Path) } };
+                    variant = variant with { Song = variant.Song with { Audio = audio with { Path = await Copy(audio.Path), Stems = stems } } };
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    DebugOutput.WriteLine(e);
+                    Report($"The audio couldn't be copied into the variant ({e.Message}).");
+                }
+            }
+            if (!variant.Visualisation.Look.Typography.Fonts.IsDefaultOrEmpty)
+            {
+                Dictionary<FontId, string> fontPaths = await CopyFontsAsync(variant.Visualisation.Look.Typography.Fonts, sourceStorage, target);
+                variant = StyleCommands.SetFontPaths(fontPaths).Apply(variant);
+            }
+            await target.SaveAsync(variant);
+            await OpenAsync(target);
+            Status = $"Created the {label} variant \"{target.DisplayName}\". Its layout is its own; Pull changes brings the source's later edits in.";
+        });
+    }
+
+    /// <summary>
+    /// Copies the source project's song (and optionally its look) into this variant, as one undoable change. The
+    /// variant's layout and audio files stay its own.
+    /// </summary>
+    public async Task PullFromSourceAsync(bool includeLook)
+    {
+        if (Session?.Current.Meta.VariantOf is not { } link)
+            return;
+        if (platform.ProjectAt(link.Path) is not { } sourceStorage)
+        {
+            Status = $"The source project isn't at {link.Path} any more.";
+            return;
+        }
+        await RunBusyAsync("Pulling changes from the source…", async () =>
+        {
+            Project source = await sourceStorage.LoadAsync();
+            if (source.Meta.ProjectId != link.ProjectId)
+            {
+                Status = $"The project at {link.Path} isn't this variant's source any more.";
+                return;
+            }
+            int dropped = VariantCommands.DroppedPins(Session.Current, source);
+            Execute(VariantCommands.PullFromSource(source, includeLook));
+            Status = $"Pulled the song{(includeLook ? " and look" : "")} from {sourceStorage.DisplayName}." +
+                     (dropped == 0 ? "" : $" {dropped} pinned row{(dropped == 1 ? " was" : "s were")} dropped (their words are gone).");
+        });
     }
 
     [RelayCommand]

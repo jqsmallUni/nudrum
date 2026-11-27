@@ -57,19 +57,9 @@ public static class TempoRemap
             return note with { Start = start, Length = Tick.Max(new Tick(1), end - start) };
         })];
 
-        RulerSettings ruler = project.Visualisation.Layout.Ruler;
-        ruler = ruler with
-        {
-            ScreenWidth = Remap(ruler.ScreenWidth, map),
-            LoopWidth = Remap(ruler.LoopWidth, map),
-            Downbeat = Remap(ruler.Downbeat, map),
-            VerticalPosition = Remap(ruler.VerticalPosition, map)
-        };
-
         return project with
         {
-            Song = song with { TempoMap = after, Sections = sections, Lyrics = lyrics, Drums = drums, Rhythm = rhythm },
-            Visualisation = project.Visualisation with { Layout = project.Visualisation.Layout with { Ruler = ruler } }
+            Song = song with { TempoMap = after, Sections = sections, Lyrics = lyrics, Drums = drums, Rhythm = rhythm }
         };
     }
 
@@ -112,8 +102,4 @@ public static class TempoRemap
         return starts;
     }
 
-    private static ParamTrack<T> Remap<T>(ParamTrack<T> track, Func<Tick, Tick> map) =>
-        track.Keys.IsDefaultOrEmpty
-            ? track
-            : track with { Keys = [.. track.Keys.Select(key => key with { At = key.At == Tick.Zero ? Tick.Zero : map(key.At) }).OrderBy(key => key.At)] };
 }

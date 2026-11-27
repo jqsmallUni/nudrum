@@ -1,0 +1,85 @@
+A placement regime will replace the need for the ruler calculations,
+and much of the scene compiler.
+Placement regimes own the decision of screen placement, for lyrics,
+drums and any other elements.
+
+They will be referenced by the scene compiler.
+There may be several placement regimes during a verse,
+chosen at the discretion of the user. For now just have one for simplicity
+The ruler menu will be replaced by regime controls.
+Only one to select for now (standard regime)
+
+Domain Model (Required information):
+CAMERA PLACEMENT: How does the 'camera' move and when
+What x/y region should the camera display (x/y grid-pos of top left corner, then width/height)
+
+SYLLABLE PLACEMENT: Where are words/syllables placed relative to each other
+The placement regime can calculate x/y grid-positions for the placement of all syllables,
+at any time t. For syllables rendered multiple times it returns multiple values.
+This coordinate system is independent.
+
+If it is efficient, the placement regime can pass over processing syllables not on screen at all.
+
+Not covered by the placement regime:
+- Rendering, text styling, fitting, rhyme bands, etc.
+These remain the domain of the scene compiler.
+The scene compiler should call the placement regime.
+It will receive the information described above.
+The compiler will then loop through all syllables, rendering them on the 
+screen if the camera captures them.
+
+Standard Regime (emulates the current setup) {
+- First row baseline is at a grid-pos of (0, 0). (0, 0) is the downbeat
+Each unit width corresponds to a beat in length. I.e. (1, 0) is a beat after the downbeat.
+Each unit height corresponds to a new row. I.e. (1, 2) is two bars after the beat after the downbeat.
+As it stands, each row on average would span the loop width w in x-coord, as beyond that
+the syllables loop will loop the next row.
+
+NEW ADDITIONS:
+Rows can have different loop lengths.
+Rows can also have different start X coordinates.
+
+So the first row may span (0, 0) -> (3, 0): Three beats. Beat 0 is placed at x = 0
+The second may span (1, 1) -> (3, 1): Two beats. Beat 3 is placed at x = 1
+The third may span (1, 2) -> (3, 2): Two beats. Beat 5 is placed at x = 1
+The fourth may span (1, 3) -> (4, 3): Three beats. Beat 7 is placed at x = 1
+The fifth may span (2, 4) -> (4, 4): Two beats. Beat 10 is placed at x = 2
+
+This way, each row would assign any given beat to its own x coordinate.
+Despite different row lengths, the above example still retains a shift in 2 beats per row
+(i.e.: A row down places the same beat 2 to the left)
+
+Transpose the row choice algorithm already in the compiler onto this new regime
+to decide the grid pos of each syllable.
+
+Also, loop and simple mode are still viable. Rather this is toggled on/off for the whole regime, rather than by each syllable.
+
+The standard regime menu contains the following controls editable by the user
+{
+    Rows (list, at least 1 element) {
+        Row width (int x > 0) // Self explanatory
+        Row shift (int x) // How this row is displaced horizontally relative to the previous row. 2 for the above example 
+        repeat (int x > 0) // How many times to repeat this row arrangement. Used for conciseness if multiple rows are identically laid out
+    }
+
+    Camera width (float x > 0) // How many beats of a row should the camera display
+    Camera beat padding (float x) // How much padding on either side of a row in beats should the camera display
+}
+
+If the number of row elements is less than how many rows of music there are,
+just use the final element of the list repeatedly.
+
+When row width and shift are equal for all rows, all rows would start at the same spot.
+The camera would then NEVER have to shift horizontally.
+
+When a row ends at an x which is not covered by the camera during the previous row,
+the camera must shift right horizontally to ensure the active syllable is always shown.
+For example if two rows have values {2, 2, 1} & {3, 2, 1},
+the camera should shift on the final beat of the last row to ensure it's extra beat is displayed.
+
+When a row begins at an x which is not covered by the camera during the previous row,
+the camera must shift left horizontally for the same reason.
+For example if two hows have values {3, 4, 1} & {4, 4, 1}
+the first row may begin at x = 0 and then second row at x = -1.
+The camera must then shift just before the first beat of the 2nd row to ensure the syllables display, when they start.
+}

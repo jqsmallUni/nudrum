@@ -17,7 +17,7 @@ public sealed record Keyframe<T>(Tick At, T Value, Interp Interp = Interp.Step);
 /// <summary>A value that changes over the song. A single key at tick 0 means a constant. Keys are sorted by time.</summary>
 public sealed record ParamTrack<T>
 {
-    public ImmutableArray<Keyframe<T>> Keys { get; init; } = [];
+    public ImmutableArray<Keyframe<T>> Keys { get; set; } = [];
 
     public static ParamTrack<T> Constant(T value) => new() { Keys = [new Keyframe<T>(Tick.Zero, value)] };
 

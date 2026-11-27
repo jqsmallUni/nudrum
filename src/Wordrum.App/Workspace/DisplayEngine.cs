@@ -20,16 +20,43 @@ public sealed class DisplayEngine : IDisposable
     private readonly ProjectWorkspace workspace;
     private readonly IBackgroundRunner runner;
     private readonly SceneCompiler compiler = new();
+    private readonly Wordrum.App.Platform.ISharedWordList? sharedWords;
+    private static readonly Lazy<Wordrum.Analysis.Language.Pronouncer> Pronouncer = new(() => new Wordrum.Analysis.Language.Pronouncer());
+
+    /// <summary>
+    /// The stressed syllables, for the stressed style: each word read as the Syllables page reads it (the dictionary and
+    /// word lists, split as the song splits it), with each syllable's own stress correction.
+    /// </summary>
+    private IReadOnlySet<SyllableId> StressedSyllables(Project project)
+    {
+        var stressed = new HashSet<SyllableId>();
+        IReadOnlyDictionary<string, WordListEntry>? shared = sharedWords?.Entries is { } entries ? new Dictionary<string, WordListEntry>(entries) : null;
+        foreach (Word word in project.Song.Lyrics.AllWords())
+        {
+            if (word.Syllables.IsDefaultOrEmpty)
+                continue;
+            var reading = Pronouncer.Value.ReadSplit(word.Text, [.. word.Syllables.Select(s => s.Text)], project.Song.WordList, shared);
+            for (int i = 0; i < word.Syllables.Length; i++)
+            {
+                int stress = word.Syllables[i].SoundOverride?.Stress ?? (i < reading.Syllables.Length ? reading.Syllables[i].Sound.Stress : 0);
+                if (stress > 0)
+                    stressed.Add(word.Syllables[i].Id);
+            }
+        }
+        return stressed;
+    }
     private CompiledScene scene = CompiledScene.Empty();
     private bool compiling;
     private bool pending;
     private bool disposed;
     private string? lastIssueSummary;
 
-    public DisplayEngine(ProjectWorkspace workspace, IBackgroundRunner runner)
+    public DisplayEngine(ProjectWorkspace workspace, IBackgroundRunner runner, Wordrum.App.Platform.ISharedWordList? sharedWords = null)
     {
         this.workspace = workspace;
         this.runner = runner;
+        this.sharedWords = sharedWords;
+        compiler.StressedSyllables = StressedSyllables;
         workspace.ProjectChanged += OnProjectChanged;
         if (workspace.Project is not null)
             RequestCompile();
@@ -77,6 +104,7 @@ public sealed class DisplayEngine : IDisposable
             {
                 pending = false;
                 Project? snapshot = workspace.Project;
+                compiler.PackageFolder = workspace.Storage?.Location; // font files stored in the package
                 CompiledScene next = snapshot is null
                     ? CompiledScene.Empty()
                     : await runner.RunAsync(context => ValueTask.FromResult(compiler.Compile(snapshot, context.CancellationToken)));

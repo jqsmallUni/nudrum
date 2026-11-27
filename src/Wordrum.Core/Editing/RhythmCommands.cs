@@ -171,6 +171,73 @@ public static class RhythmCommands
         return source < 0 ? rhythm : Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = rhythm[source].Slide });
     });
 
+    /// <summary>The shortest a note can be made by dragging its edge: a 32nd of a beat.</summary>
+    public static readonly Tick MinimumLength = new(Tick.PerBeat / 32);
+
+    /// <summary>
+    /// Moves the start (or end) of note <paramref name="note"/> to <paramref name="to"/>. The neighbouring note that
+    /// touches that edge moves with it, so nothing overlaps and no gap opens; neither note gets shorter than
+    /// <see cref="MinimumLength"/>.
+    /// </summary>
+    public static IEditCommand MoveNoteEdge(int note, bool start, Tick to) => Edit(start ? "Move note start" : "Move note end", rhythm =>
+    {
+        if (!Valid(rhythm, note, note))
+            return rhythm;
+        RhythmNote self = rhythm[note];
+        var builder = rhythm.ToBuilder();
+        if (start)
+        {
+            int before = note - 1;
+            bool touching = before >= 0 && rhythm[before].End == self.Start;
+            Tick lowest = touching ? rhythm[before].Start + MinimumLength : before >= 0 ? rhythm[before].End : Tick.Zero;
+            to = Tick.Max(lowest, Tick.Min(to, self.End - MinimumLength));
+            builder[note] = self with { Start = to, Length = self.End - to };
+            if (touching)
+                builder[before] = rhythm[before] with { Length = to - rhythm[before].Start };
+        }
+        else
+        {
+            int after = note + 1;
+            bool touching = after < rhythm.Length && rhythm[after].Start == self.End;
+            Tick highest = touching ? rhythm[after].End - MinimumLength : after < rhythm.Length ? rhythm[after].Start : new Tick(long.MaxValue / 4);
+            to = Tick.Min(highest, Tick.Max(to, self.Start + MinimumLength));
+            builder[note] = self with { Length = to - self.Start };
+            if (touching)
+                builder[after] = rhythm[after] with { Start = to, Length = rhythm[after].End - to };
+        }
+        return builder.ToImmutable();
+    });
+
+    /// <summary>
+    /// The note a syllable is poured into: syllables fill the sung notes in order, so the k-th syllable (of all of them,
+    /// in lyric order) is in the k-th sung note. Null for a syllable with no note yet.
+    /// </summary>
+    public static int? NoteOf(Project project, SyllableId syllable)
+    {
+        int k = 0;
+        bool found = false;
+        foreach (Syllable s in project.Song.Lyrics.AllSyllables())
+        {
+            if (s.Id == syllable)
+            {
+                found = true;
+                break;
+            }
+            k++;
+        }
+        if (!found)
+            return null;
+        ImmutableArray<RhythmNote> rhythm = Effective(project);
+        for (int i = 0; i < rhythm.Length; i++)
+        {
+            if (rhythm[i].IsRest)
+                continue;
+            if (k-- == 0)
+                return i;
+        }
+        return null;
+    }
+
     /// <summary>Replaces the whole rhythm (used when importing).</summary>
     public static IEditCommand SetRhythm(ImmutableArray<RhythmNote> rhythm, string name = "Set rhythm") => Edit(name, _ => rhythm);
 

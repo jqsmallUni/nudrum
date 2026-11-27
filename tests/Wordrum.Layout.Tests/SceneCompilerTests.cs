@@ -1,6 +1,8 @@
+using SkiaSharp;
 using System.Collections.Immutable;
 using Wordrum.Core.Import;
 using Wordrum.Core.Model;
+using Wordrum.Core.Time;
 using Wordrum.Layout.Scene;
 using static Wordrum.Layout.Tests.TestSongs;
 
@@ -10,14 +12,26 @@ public class SceneCompilerTests : IDisposable
 {
     private readonly SceneCompiler compiler = new();
 
-    // The plan's example (§6.3) with S = 8, L = 4, placement 0: row k shows beats [4k, 4k + 8).
-    private static Project PlanExample(RulerSettings? ruler = null) => Build(
+    // Rows 4 beats wide, each starting where the last one did (shift 4), a camera 4 beats wide without padding:
+    // row k holds beats [4k, 4k + 4), all at x 0–4, and a beat is 1920 / 4 = 480 px.
+    private static Project PlanExample(StandardRegimeSettings? regime = null) => Build(
         [
             [W("Back", 4.0, 0.5), W("on", 4.5, 0.5), W("the", 5.0, 0.25), W("block", 5.5, 1)],
             [W("with", 8.0, 0.5), W("the", 8.5, 0.25), W("same", 9.0, 0.5), W("old", 9.5, 0.5), W("crew", 10.0, 1)]
         ],
-        ruler ?? RulerOf(8, 4, 0),
+        regime ?? Regime(4, 4, 4, 0),
         sections: [(0, 16, DisplayBreak.Continue)]);
+
+    private static Project WithPins(Project project, params (WordId Word, int Row)[] pins) => project with
+    {
+        Visualisation = project.Visualisation with
+        {
+            Layout = project.Visualisation.Layout with
+            {
+                WordRows = pins.Aggregate(ImmutableDictionary<WordId, WordRow>.Empty, (rows, pin) => rows.Add(pin.Word, new WordRow { RowChoice = pin.Row }))
+            }
+        }
+    };
 
     [Fact]
     public void Every_syllable_gets_one_run_and_its_times()
@@ -40,29 +54,27 @@ public class SceneCompilerTests : IDisposable
     {
         CompiledScene scene = compiler.Compile(PlanExample());
 
-        // "Back on the block" starts in row 1's loop (beats 4–8); "with the same old crew" in row 2's.
-        int[] rows = [.. scene.Runs.Select(run => run.Row)];
-        Assert.Equal([1, 1, 1, 1, 2, 2, 2, 2, 2], rows);
+        // "Back on the block" is in row 1's beats (4–8); "with the same old crew" in row 2's.
+        Assert.Equal([1, 1, 1, 1, 2, 2, 2, 2, 2], scene.Runs.Select(run => run.Row));
     }
 
     [Fact]
-    public void Slots_sit_on_the_ruler()
+    public void Slots_sit_at_their_beats_x_on_the_row()
     {
         CompiledScene scene = compiler.Compile(PlanExample());
 
-        // Row 1's origin is beat 4 and a beat is 1920 / 8 = 240 px, so "on" (beat 4.5) starts 120 px past the line.
+        // Row 1 starts at beat 4 at x 0, so "on" (beat 4.5) is at x 0.5: 240 px.
+        Assert.Equal(480, scene.BeatWidth, 3);
         GlyphRun on = scene.Runs[1];
-        Assert.Equal(120, on.OffsetX, 3);
-        Assert.Equal(240 * (0.5 - new LyricDisplay().WordGapBeats), on.SlotWidth, 3);  // one-syllable word: its only syllable leaves the gap
-        GlyphRun block = scene.Runs[3]; // a word's last syllable leaves the word gap
-        Assert.Equal(240 * (1 - new LyricDisplay().WordGapBeats), block.SlotWidth, 3);
+        Assert.Equal(240, on.X, 3);
+        Assert.Equal(480 * (0.5 - new LyricDisplay().WordGapBeats), on.SlotWidth, 3);  // a word's last syllable leaves the word gap
     }
 
     [Fact]
     public void Punctuation_ends_a_line_within_a_phrase()
     {
-        // One phrase, no rest: "crew," at beats 2–4 then "clock" at beat 4, which would still fit on row 0.
-        Project project = Build([[W("same", 0, 1), W("old", 1, 1), W("crew", 2, 2), W("clock", 4, 1)]], RulerOf(8, 4, 0.25),
+        // One phrase, no rest: "crew," at beats 2–4 then "clock" at beat 4, which still reaches row 0 with a beat of padding.
+        Project project = Build([[W("same", 0, 1), W("old", 1, 1), W("crew", 2, 2), W("clock", 4, 1)]], Regime(4, 4, 4, 1),
             sections: [(0, 16, DisplayBreak.Continue)]);
         Assert.Equal([0, 0, 0, 0], compiler.Compile(project).Runs.Select(run => run.Row));
 
@@ -76,18 +88,9 @@ public class SceneCompilerTests : IDisposable
     [Fact]
     public void A_pinned_row_wins()
     {
-        Project project = PlanExample();
-        WordId with = project.Song.Lyrics.Phrases[1].Words[0].Id;
-        project = project with
-        {
-            Visualisation = project.Visualisation with
-            {
-                Layout = project.Visualisation.Layout with
-                {
-                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(with, new WordRow { RowChoice = 1 })
-                }
-            }
-        };
+        // With 4 beats of padding a row reaches 4 beats either side, so the rest of the phrase can follow the pin.
+        Project project = PlanExample(Regime(4, 4, 4, 4));
+        project = WithPins(project, (project.Song.Lyrics.Phrases[1].Words[0].Id, 1));
 
         CompiledScene scene = compiler.Compile(project);
 
@@ -96,141 +99,142 @@ public class SceneCompilerTests : IDisposable
     }
 
     [Fact]
-    public void A_loop_word_is_drawn_on_every_row_it_fits()
+    public void In_loop_mode_a_word_is_drawn_on_every_row_it_reaches()
     {
-        Project project = PlanExample();
+        // Padding 2: row k reaches beats [4k − 2, 4k + 6), so "Back" (4–4.44) reaches rows 0 and 1.
+        Project project = PlanExample(Regime(4, 4, 4, 2, RowMode.Loop));
         WordId back = project.Song.Lyrics.Phrases[0].Words[0].Id;
-        project = project with
-        {
-            Visualisation = project.Visualisation with
-            {
-                Layout = project.Visualisation.Layout with
-                {
-                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(back, new WordRow { Mode = RowMode.Loop })
-                }
-            }
-        };
 
         CompiledScene scene = compiler.Compile(project);
 
         GlyphRun[] copies = [.. scene.Runs.Where(run => run.Word == back)];
         Assert.Equal([0, 1], copies.Select(run => run.Row));
         Assert.Equal([false, true], copies.Select(run => run.IsPrimary));
-        Assert.Equal(240 * 4, copies[0].OffsetX, 3); // beat 4 on row 0 (origin 0)
+        Assert.Equal(4 * scene.BeatWidth, copies[0].X, 3); // beat 4 on row 0 is x 4
+        Assert.Equal(0, copies[1].X, 3);                   // and x 0 on row 1
     }
 
     [Fact]
-    public void The_songs_row_mode_applies_to_words_without_their_own()
+    public void A_word_can_be_pinned_to_a_row_out_of_its_reach()
     {
-        Project project = PlanExample();
-        WordId back = project.Song.Lyrics.Phrases[0].Words[0].Id;
-        project = project with
-        {
-            Visualisation = project.Visualisation with
-            {
-                Look = project.Visualisation.Look with { LyricDisplay = project.Visualisation.Look.LyricDisplay with { RowMode = RowMode.Loop } },
-                Layout = project.Visualisation.Layout with
-                {
-                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(back, new WordRow { Mode = RowMode.Simple })
-                }
-            }
-        };
-
-        CompiledScene scene = compiler.Compile(project);
-
-        Assert.Single(scene.Runs, r => r.Word == back);                               // its own Simple wins
-        WordId on = project.Song.Lyrics.Phrases[0].Words[1].Id;
-        Assert.Equal(2, scene.Runs.Count(r => r.Word == on));                         // the rest loop: rows 0 and 1
-    }
-
-    [Fact]
-    public void Loop_words_also_show_on_rows_where_they_are_partly_off_screen()
-    {
-        Project project = Build([[W("edge", 7.5, 1)]], RulerOf(8, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
-        WordId edge = project.Song.Lyrics.Phrases[0].Words[0].Id;
-        project = project with
-        {
-            Visualisation = project.Visualisation with
-            {
-                Layout = project.Visualisation.Layout with
-                {
-                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(edge, new WordRow { Mode = RowMode.Loop })
-                }
-            }
-        };
-
-        CompiledScene scene = compiler.Compile(project);
-
-        // 7.5–8.44 fits whole on row 1 ([4, 12)) and is cut off on row 0 ([0, 8)) and row 2 ([8, 16)).
-        Assert.Equal([0, 1, 2], scene.Runs.Select(r => r.Row));
-        Assert.Equal([false, true, false], scene.Runs.Select(r => r.IsPrimary));
-    }
-
-    [Fact]
-    public void A_row_can_be_pinned_where_the_word_is_partly_off_screen()
-    {
-        Project project = Build([[W("edge", 7.5, 1)]], RulerOf(8, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
-        WordId edge = project.Song.Lyrics.Phrases[0].Words[0].Id;
-        project = project with
-        {
-            Visualisation = project.Visualisation with
-            {
-                Layout = project.Visualisation.Layout with
-                {
-                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(edge, new WordRow { RowChoice = 0 })
-                }
-            }
-        };
-
-        CompiledScene scene = compiler.Compile(project);
-
-        Assert.Equal(0, Assert.Single(scene.Runs).Row);
-        Assert.Empty(scene.Issues);
-    }
-
-    [Fact]
-    public void A_word_can_be_pinned_to_a_row_where_it_is_off_screen_without_making_that_row_active()
-    {
-        // "far" at beat 1 is on row 0 only (S 8, L 4, downbeat at the left edge); pinned to row 3 it's off screen there.
-        Project project = Build([[W("far", 1, 1)], [W("next", 13, 1)]], RulerOf(8, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
+        // "far" at beat 1 belongs on row 0; pinned to row 3 (beats 12–16) its beat sits 11 beats left of the row.
+        Project project = Build([[W("far", 1, 1)], [W("next", 13, 1)]], Regime(4, 4, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
         WordId far = project.Song.Lyrics.Phrases[0].Words[0].Id;
-        project = project with
-        {
-            Visualisation = project.Visualisation with
-            {
-                Layout = project.Visualisation.Layout with
-                {
-                    WordRows = ImmutableDictionary<WordId, WordRow>.Empty.Add(far, new WordRow { RowChoice = 3 })
-                }
-            }
-        };
 
-        CompiledScene scene = compiler.Compile(project);
+        CompiledScene scene = compiler.Compile(WithPins(project, (far, 3)));
 
         GlyphRun run = scene.Runs.First(r => r.Word == far);
         Assert.Equal(3, run.Row);
-        Assert.True(run.OffsetX < 0, "drawn left of the screen");
-        Assert.Equal(6.4, scene.Rows[3].ActiveFrom, 6);              // made active by "next" (beat 13, less its lead-in), not by "far"
+        Assert.Equal(-11 * scene.BeatWidth, run.X, 3);
     }
 
     [Fact]
-    public void Rows_become_active_in_order_and_scroll_to_them()
+    public void Moving_words_between_rows_never_moves_the_camera()
+    {
+        // Rows that don't line up (width 3, shift 2), so the camera does move sideways, but only with the rows.
+        Project project = PlanExample(new StandardRegimeSettings { Rows = [new RowPattern { Width = 3, Shift = 2 }], CameraWidth = 3, CameraPaddingLeft = 0, CameraPaddingRight = 0 });
+        CompiledScene before = compiler.Compile(project);
+        Phrase second = project.Song.Lyrics.Phrases[1];
+        CompiledScene after = compiler.Compile(WithPins(project, (second.Words[0].Id, 0), (second.Words[4].Id, 4)));
+
+        Assert.NotEqual(before.Runs.Select(r => r.Row), after.Runs.Select(r => r.Row));
+        Assert.True(before.Camera.Left.Steps.SequenceEqual(after.Camera.Left.Steps));
+        Assert.True(before.Camera.ActiveRow.Steps.SequenceEqual(after.Camera.ActiveRow.Steps));
+        Assert.True(before.Camera.Left.Steps.Length > 1, "the camera does move sideways with these rows");
+        Assert.Equal(before.Rows.Select(r => r.ActiveFrom), after.Rows.Select(r => r.ActiveFrom));
+    }
+
+    [Fact(Skip = "Phase styles are switched off (Wordrum.Core.Features.PhaseStyles); unskip when they return.")]
+    public void A_style_while_sung_is_fitted_in_the_same_slot_and_shown_only_then()
+    {
+        Project project = Build([[W("block", 4, 1)]]);
+        project = Wordrum.Core.Editing.StyleCommands.AddStyle("Sung").Apply(project);
+        StyleId sung = project.Visualisation.Look.Typography.Styles[1].Id;
+        project = Wordrum.Core.Editing.StyleCommands.UpdateStyle(sung, s => s with { Fill = "#FF0000", Size = 0.12 }).Apply(project);
+        project = Wordrum.Core.Editing.StyleCommands.SetPhaseStyle(SyllablePhase.Active, sung).Apply(project);
+
+        CompiledScene scene = compiler.Compile(project);
+
+        GlyphRun run = Assert.Single(scene.Runs);
+        Assert.Null(run.Entering);
+        Assert.NotNull(run.Sung);
+        Assert.Equal(new SKColor(255, 0, 0), run.Sung!.Fill);
+        Assert.Equal(SKColors.White, run.Fill);
+        SyllableTiming timing = scene.Timing[run.Timing];
+        Assert.Same(run.Sung, run.LookAt((timing.Onset + timing.End) / 2, timing));
+        Assert.Equal(run.Fill, run.LookAt(timing.End + 1, timing).Fill);
+        Assert.True(run.Sung.Text.AdvanceWidth <= run.SlotWidth * 1.31f);   // same slot, whatever the size
+    }
+
+    [Fact]
+    public void Show_slide_draws_a_syllable_where_it_is_sung()
+    {
+        Project project = Build([[W("late", 4, 1)]]);
+        project = project with
+        {
+            Song = project.Song with
+            {
+                Lyrics = project.Song.Lyrics with
+                {
+                    Phrases = [.. project.Song.Lyrics.Phrases.Select(p => p with { Words = [.. p.Words.Select(w => w with { Syllables = [.. w.Syllables.Select(s => s with { Slide = Tick.FromBeats(0.25) })] })] })]
+                }
+            }
+        };
+        GlyphRun onGrid = Assert.Single(compiler.Compile(project).Runs);
+
+        project = project with { Visualisation = project.Visualisation with { Look = project.Visualisation.Look with { LyricDisplay = project.Visualisation.Look.LyricDisplay with { ShowSlide = true } } } };
+        CompiledScene scene = compiler.Compile(project);
+
+        Assert.Equal(onGrid.X + 0.25f * scene.BeatWidth, Assert.Single(scene.Runs).X, 2);
+        Assert.Equal(onGrid.Row, scene.Runs[0].Row);   // still on the row the grid gives it
+    }
+
+    [Fact]
+    public void Rows_become_active_as_their_beats_come_and_the_camera_scrolls_to_them()
     {
         CompiledScene scene = compiler.Compile(PlanExample());
 
-        Assert.True(double.IsNaN(scene.Rows[0].ActiveFrom), "row 0 has no lyrics");
-        Assert.Equal(1.9, scene.Rows[1].ActiveFrom, 9);
-        Assert.Equal(3.9, scene.Rows[2].ActiveFrom, 9);
-        Assert.Equal([1, 2], scene.Scroll.Steps.Select(step => step.Row));
-        Assert.Equal(1, scene.Scroll.ValueAt(0));
-        Assert.Equal(2, scene.Scroll.ValueAt(3.9));
+        // Each row is active a lead-in (0.2 beats) before its first beat, whatever words are on it.
+        Assert.Equal([-0.1, 1.9, 3.9, 5.9], scene.Rows.Select(r => Math.Round(r.ActiveFrom, 9)));
+        Assert.Equal([0.0, 1, 2, 3], scene.Camera.ActiveRow.Steps.Select(step => step.Value));
+        Assert.Equal(0, scene.Camera.ActiveRowAt(0));
+        Assert.Equal(1, scene.Camera.ActiveRowAt(1.9));
+        Assert.Equal(2, scene.Camera.ActiveRowAt(3.9));
         Assert.Equal(scene.RowSpacing * 2, scene.Rows[2].BaselineY, 3);
     }
 
     [Fact]
-    public void A_word_wider_than_the_screen_is_reported()
+    public void The_ruler_moves_to_a_row_only_as_its_first_syllable_enters()
     {
-        Project project = Build([[W("loooong", 0, 12)]], RulerOf(8, 4, 0));
+        // Row 1 (beats 4–8) has "one" at beat 4; row 2 (beats 8–12) starts with "two" at beat 9.5. At 120 BPM with a
+        // 0.2-beat lead-in, the camera is on row 2 from 3.9 s, but "two" only starts entering at 4.65 s.
+        Project project = Build([[W("one", 4, 1)], [W("two", 9.5, 1)]], Regime(4, 4, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
+
+        CompiledScene scene = compiler.Compile(project);
+
+        Assert.Equal(2, scene.Camera.ActiveRowAt(4.0));
+        Assert.Equal(1, scene.RulerRowAt(4.0, -1));          // still the row being sung
+        Assert.Equal(1, scene.RulerRowAt(4.64, -1));
+        Assert.Equal(2, scene.RulerRowAt(4.65, -1));         // "two" starts entering
+        Assert.Equal(1, scene.RulerRowAt(0, -1));            // before anything: the first syllable's row
+    }
+
+    [Fact]
+    public void A_word_pinned_far_down_doesnt_drag_the_words_after_it()
+    {
+        // "far" is pinned 3 rows below its own; "next" and "on" (same phrase, but out of reach of row 3) keep their rows.
+        Project project = Build([[W("far", 1, 1), W("next", 2, 1), W("on", 5, 1)]], Regime(4, 4, 4, 0), sections: [(0, 16, DisplayBreak.Continue)]);
+        WordId far = project.Song.Lyrics.Phrases[0].Words[0].Id;
+
+        CompiledScene scene = compiler.Compile(WithPins(project, (far, 3)));
+
+        Assert.Equal([3, 0, 1], scene.Runs.Select(r => r.Row));
+    }
+
+    [Fact]
+    public void A_word_longer_than_its_row_is_reported()
+    {
+        Project project = Build([[W("loooong", 0, 12)]], Regime(4, 4, 4, 0));
 
         CompiledScene scene = compiler.Compile(project);
 
@@ -254,7 +258,7 @@ public class SceneCompilerTests : IDisposable
     {
         Project project = Build(
             [[W("one", 1, 1)], [W("two", 17, 1)]],
-            RulerOf(8, 4, 0),
+            Regime(4, 4, 4, 0),
             sections: [(0, 16, DisplayBreak.Continue), (16, 32, DisplayBreak.Clear)]);
 
         CompiledScene scene = compiler.Compile(project);
@@ -263,6 +267,7 @@ public class SceneCompilerTests : IDisposable
         CompiledRow second = scene.Rows[scene.Runs[1].Row];
         Assert.Equal(second.ActiveFrom, first.HiddenFrom, 9);
         Assert.True(double.IsPositiveInfinity(second.HiddenFrom));
+        Assert.Equal(0, second.IndexInSection); // each section's rows start again
     }
 
     [Fact]
@@ -294,18 +299,7 @@ public class SceneCompilerTests : IDisposable
         CompiledScene b = compiler.Compile(project);
 
         Assert.Same(a.Runs[0].Text, b.Runs[0].Text);
-        Assert.Equal(a.Runs.Select(r => (r.Row, r.OffsetX, r.SlotWidth)), b.Runs.Select(r => (r.Row, r.OffsetX, r.SlotWidth)));
-    }
-
-    [Fact]
-    public void Ruler_marks_cover_the_visible_beats()
-    {
-        CompiledScene scene = compiler.Compile(PlanExample());
-
-        CompiledRow row = scene.Rows[1];
-        Assert.Equal(8, row.Marks.Length); // beats 4..11
-        Assert.True(row.Marks[0].IsBar);   // beat 4 starts bar 2
-        Assert.False(row.Marks[1].IsBar);
+        Assert.Equal(a.Runs.Select(r => (r.Row, r.X, r.SlotWidth)), b.Runs.Select(r => (r.Row, r.X, r.SlotWidth)));
     }
 
     [Fact]
@@ -315,7 +309,7 @@ public class SceneCompilerTests : IDisposable
 
         Assert.Empty(scene.Runs);
         Assert.Single(scene.Rows);
-        Assert.Equal(0, scene.Scroll.ValueAt(5));
+        Assert.Equal(0, scene.Camera.ActiveRowAt(5));
     }
 
     public void Dispose() => compiler.Dispose();

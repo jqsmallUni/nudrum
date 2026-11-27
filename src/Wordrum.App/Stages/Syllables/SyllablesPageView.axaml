@@ -30,7 +30,7 @@
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="4,0,0,6">
               <TextBlock Classes="strong" Text="Rhythm" VerticalAlignment="Center" />
               <TextBlock Classes="caption" VerticalAlignment="Center"
-                         Text="2–9 split · 1 merge · 0/R rest · ←/→ timing (Shift ×10) · Ctrl+←/→ select · double-click rest" />
+                         Text="2–9 split · 1 merge · 0/R rest · S stress · ←/→ timing (Shift ×10) · Ctrl+←/→ select · double-click rest" />
             </StackPanel>
             <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Verses}" Margin="4,0,0,6">
               <ItemsControl.ItemsPanel>
@@ -74,6 +74,11 @@
                 <Button Content="9" Command="{Binding SplitByCommand}" CommandParameter="9" />
                 <Button Content="Rest" Command="{Binding ToggleRestCommand}" ToolTip.Tip="Toggle rest (0 or R)" />
               </UniformGrid>
+              <ToggleButton HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding ToggleSelectionStressCommand}"
+                            IsChecked="{Binding SelectionStressed, Mode=OneWay}" IsEnabled="{Binding HasSelection}"
+                            ToolTip.Tip="Stress the selected syllables, or unstress them if they're all stressed (S). Stressed notes have an amber bar along the top.">
+                <TextBlock Text="Stressed  (S)" />
+              </ToggleButton>
             </StackPanel>
           </Expander>
 

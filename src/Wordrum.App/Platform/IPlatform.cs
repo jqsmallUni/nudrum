@@ -35,6 +35,9 @@ public interface IPlatform
     /// <summary>A project passed on the command line, if any.</summary>
     IProjectStorage? StartupProject { get; }
 
+    /// <summary>The project at a <see cref="IProjectStorage.Location"/>, or null when it isn't there (or this platform can't reach it).</summary>
+    IProjectStorage? ProjectAt(string location) => null;
+
     /// <summary>The eyedropper that picks a colour from anywhere on screen, or null where there isn't one.</summary>
     Wordrum.App.Controls.IScreenColourPicker? ScreenColourPicker => null;
 }

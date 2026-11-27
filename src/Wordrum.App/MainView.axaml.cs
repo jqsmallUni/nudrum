@@ -32,6 +32,7 @@ public partial class MainView : UserControl, IWorkspaceUi
         DataContext = viewModel;
         viewModel.Workspace.AttachUi(this);
         viewModel.Workspace.Transport.PropertyChanged += OnTransportChanged;
+        viewModel.DisplaySettings.PropertyChanged += OnDisplaySettingsChanged;
 
         // Tunnel, so Space and T reach us before any focused control. Space is swallowed on key-up too, because
         // buttons and check boxes act on Space when it is released.
@@ -85,6 +86,30 @@ public partial class MainView : UserControl, IWorkspaceUi
             frameLoopRunning = false;
     }
 
+    private double menuWidth = double.NaN;
+
+    /// <summary>Full screen collapses the menu column (and its splitter) and puts it back at its width after.</summary>
+    private void OnDisplaySettingsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(Stages.Visualise.DisplaySettingsViewModel.IsFullscreen) || viewModel is null)
+            return;
+        Grid root = this.FindControl<Grid>("Root")!;
+        ColumnDefinition menu = root.ColumnDefinitions[0], gap = root.ColumnDefinitions[1];
+        if (viewModel.DisplaySettings.IsFullscreen)
+        {
+            menuWidth = menu.ActualWidth > 0 ? menu.ActualWidth : menu.Width.Value;
+            menu.MinWidth = 0;
+            menu.Width = new GridLength(0);
+            gap.Width = new GridLength(0);
+        }
+        else
+        {
+            menu.MinWidth = 56;
+            menu.Width = new GridLength(double.IsNaN(menuWidth) ? 60 : menuWidth);
+            gap.Width = new GridLength(8);
+        }
+    }
+
     private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
         if (viewModel is null || e.KeyModifiers != KeyModifiers.None || IsTyping())
@@ -92,6 +117,10 @@ public partial class MainView : UserControl, IWorkspaceUi
 
         switch (e.Key)
         {
+            case Key.Escape when viewModel.DisplaySettings.IsFullscreen:
+                viewModel.DisplaySettings.IsFullscreen = false;
+                e.Handled = true;
+                break;
             case Key.Space:
                 viewModel.Workspace.Transport.TogglePlay();
                 e.Handled = true;
