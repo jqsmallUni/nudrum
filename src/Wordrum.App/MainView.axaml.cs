@@ -112,7 +112,19 @@ public partial class MainView : UserControl, IWorkspaceUi
 
     private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
-        if (viewModel is null || e.KeyModifiers != KeyModifiers.None || IsTyping())
+        if (viewModel is null || IsTyping())
+            return;
+
+        // Copy and paste drum hits; pasting puts them at the playhead, on the grid step it's in.
+        if (e.KeyModifiers == KeyModifiers.Control && viewModel.CurrentPage == AppPage.Drums && !IsInList())
+        {
+            if (e.Key == Key.C)
+                e.Handled = viewModel.Drums.CopySelection();
+            else if (e.Key == Key.V)
+                e.Handled = viewModel.Drums.Paste();
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None)
             return;
 
         switch (e.Key)

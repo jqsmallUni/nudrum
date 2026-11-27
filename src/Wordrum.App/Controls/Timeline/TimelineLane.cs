@@ -67,6 +67,9 @@ public abstract class TimelineLane
     /// <summary>When true the lane shares the leftover height with other filling lanes.</summary>
     public virtual bool Fill => false;
 
+    /// <summary>The least height a filling lane gets; below that the timeline scrolls.</summary>
+    public virtual double MinimumFillHeight => TimelineView.MinimumFillHeight;
+
     /// <summary>Project changes that make this lane redraw.</summary>
     public virtual ChangeScope DependsOn => ChangeScope.All;
 

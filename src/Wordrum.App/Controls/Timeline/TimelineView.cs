@@ -184,7 +184,7 @@ public sealed class TimelineView : Panel
             child.Measure(availableSize);
         // Inside a scroll viewer the height is unbounded: ask for every lane's height, with room for the filling lanes
         // to be useful. The scroll viewer then gives at least the visible height, and filling lanes take what's spare.
-        double wanted = Lanes.Sum(l => l.Fill ? MinimumFillHeight : l.Height);
+        double wanted = Lanes.Sum(l => l.Fill ? l.MinimumFillHeight : l.Height);
         return new Size(
             double.IsInfinity(availableSize.Width) ? 0 : availableSize.Width,
             double.IsInfinity(availableSize.Height) ? wanted : Math.Max(wanted, availableSize.Height));
@@ -198,11 +198,11 @@ public sealed class TimelineView : Panel
 
         double fixedHeight = Lanes.Where(l => !l.Fill).Sum(l => l.Height);
         int fillCount = Lanes.Count(l => l.Fill);
-        double fillHeight = fillCount == 0 ? 0 : Math.Max(MinimumFillHeight, (finalSize.Height - fixedHeight) / fillCount);
+        double fillShare = fillCount == 0 ? 0 : Math.Max(0, (finalSize.Height - fixedHeight) / fillCount);
         double top = 0;
         foreach (LaneControl control in laneControls)
         {
-            double height = control.Lane.Fill ? fillHeight : control.Lane.Height;
+            double height = control.Lane.Fill ? Math.Max(control.Lane.MinimumFillHeight, fillShare) : control.Lane.Height;
             control.Arrange(new Rect(LabelWidth, top, trackWidth, height));
             top += height;
         }

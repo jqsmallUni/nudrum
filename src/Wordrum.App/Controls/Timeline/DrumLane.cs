@@ -11,13 +11,18 @@ namespace Wordrum.App.Controls.Timeline;
 
 /// <summary>
 /// One drum voice's lane, piano-roll style: the quantise grid (with swing) behind, and the voice's hits as blocks in its
-/// colour, brighter for harder hits. Click empty space to add a hit, snapped to the grid (Shift: not snapped); click a
-/// hit to select it (Shift adds or removes it); drag selected hits to move them along the grid; right-click a hit to
-/// remove it.
+/// colour, brighter for harder hits. Click empty space to add a hit, snapped to the grid (Shift: not snapped), or drag
+/// from it to select every hit in that time range on every lane (Shift adds to the selection); click a hit to select it
+/// (Shift adds or removes it); drag selected hits to move them along the grid; right-click a hit to remove it.
 /// </summary>
 public sealed class DrumLane(DrumsViewModel drums, DrumVoiceId voice) : TimelineLane
 {
     private const double MinimumGridSpacing = 5;
+
+    /// <summary>How far the pointer must move from empty space before a click becomes a range selection.</summary>
+    private const double RangeDragThreshold = 4;
+
+    private static readonly IBrush RangeBrush = new ImmutableSolidColorBrush(Colors.White, 0.12);
     private static readonly IPen SelectedPen = new ImmutablePen(new ImmutableSolidColorBrush(Colors.White), 1.5);
     private static readonly IPen GridPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#1E1E1E")), 1);
     private static readonly IPen OffGridPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#191919")), 1);
@@ -26,6 +31,10 @@ public sealed class DrumLane(DrumsViewModel drums, DrumVoiceId voice) : Timeline
     private Tick pressTick;
     private Tick dragDelta;
     private bool dragging;
+
+    /// <summary>Set while the pointer is down on empty space: where it was pressed, and whether it has become a range drag.</summary>
+    private Point? emptyPress;
+    private bool rangeDragging;
 
     public DrumVoiceId Voice => voice;
 
@@ -46,24 +55,52 @@ public sealed class DrumLane(DrumsViewModel drums, DrumVoiceId voice) : Timeline
 
         DrawGrid(context, lane, map);
 
-        Color colour = Color.TryParse(drums.Voice(voice)?.Colour, out Color c) ? c : Colors.White;
-        QuantizeGrid grid = drums.Grid.ToQuantizeGrid();
-        double stepSeconds = grid.StepTicks / (double)Tick.PerBeat * 60 / Math.Max(1, map.BpmAt(Tick.Zero));
-        double width = Math.Max(5, Math.Min(stepSeconds * lane.Viewport.PixelsPerSecond * 0.8, 18));
-        double height = lane.Size.Height;
-        foreach (DrumHit hit in drums.HitsOf(voice))
+        if (drums.RangePreview is { } range)
         {
-            bool isSelected = drums.Selected.Contains(hit.Id);
-            Tick at = isSelected && dragging ? Tick.Max(Tick.Zero, hit.At + dragDelta) : hit.At;
-            double x = lane.Viewport.ToX(map.SecondsAt(at));
-            if (x < -width || x > lane.Size.Width)
+            double x0 = lane.Viewport.ToX(map.SecondsAt(Tick.Min(range.From, range.To)));
+            double x1 = lane.Viewport.ToX(map.SecondsAt(Tick.Max(range.From, range.To)));
+            context.FillRectangle(RangeBrush, new Rect(x0, 0, Math.Max(1, x1 - x0), lane.Size.Height));
+        }
+
+        Color colour = Color.TryParse(drums.Voice(voice)?.Colour, out Color c) ? c : Colors.White;
+        double height = lane.Size.Height;
+        foreach ((DrumHit hit, double x, double width) in Blocks(lane, map))
+        {
+            if (x + width < 0 || x > lane.Size.Width)
                 continue;
             byte alpha = (byte)(90 + 165 * Math.Clamp(hit.Velocity, 0, 1));
             var rect = new Rect(x, 5, width, height - 10);
-            context.FillRectangle(new ImmutableSolidColorBrush(colour, alpha / 255.0), rect, 2);
-            if (isSelected)
+            context.FillRectangle(new ImmutableSolidColorBrush(colour, alpha / 255.0), rect, (float)Math.Min(2, width / 2));
+            if (drums.Selected.Contains(hit.Id))
                 context.DrawRectangle(null, SelectedPen, rect.Inflate(1), 3, 3);
         }
+    }
+
+    /// <summary>
+    /// Where each hit's block is drawn, in time order (selected hits where a drag would put them). A block is as wide as
+    /// a grid step allows (at most 18 px), but never reaches the next block on the lane: hits closer together than the
+    /// grid, such as 16ths seen on a quarter-note grid, get narrower blocks rather than overlapping ones.
+    /// </summary>
+    private List<(DrumHit Hit, double X, double Width)> Blocks(TimelineLaneContext lane, TempoMap map)
+    {
+        QuantizeGrid grid = drums.Grid.ToQuantizeGrid();
+        double stepSeconds = grid.StepTicks / (double)Tick.PerBeat * 60 / Math.Max(1, map.BpmAt(Tick.Zero));
+        double fullWidth = Math.Max(5, Math.Min(stepSeconds * lane.Viewport.PixelsPerSecond * 0.8, 18));
+        var blocks = drums.HitsOf(voice)
+            .Select(hit =>
+            {
+                Tick at = dragging && drums.Selected.Contains(hit.Id) ? Tick.Max(Tick.Zero, hit.At + dragDelta) : hit.At;
+                return (Hit: hit, X: lane.Viewport.ToX(map.SecondsAt(at)), Width: fullWidth);
+            })
+            .OrderBy(b => b.X)
+            .ToList();
+        for (int i = 0; i + 1 < blocks.Count; i++)
+        {
+            double room = blocks[i + 1].X - blocks[i].X - 3; // a gap that a selection outline doesn't cross
+            if (room < blocks[i].Width)
+                blocks[i] = blocks[i] with { Width = Math.Max(1, room) };
+        }
+        return blocks;
     }
 
     /// <summary>The quantise grid's positions (with swing) when they're far enough apart, and every beat.</summary>
@@ -91,16 +128,16 @@ public sealed class DrumLane(DrumsViewModel drums, DrumVoiceId voice) : Timeline
         }
     }
 
+    /// <summary>The hit whose block is under (or within 4 px of) the pointer, the nearest one when several are.</summary>
     private DrumHit? HitAt(Point position, TimelineLaneContext lane)
     {
         if (lane.TempoMap is not { HasGrid: true } map)
             return null;
         DrumHit? best = null;
         double bestDistance = double.MaxValue;
-        foreach (DrumHit hit in drums.HitsOf(voice))
+        foreach ((DrumHit hit, double x, double width) in Blocks(lane, map))
         {
-            double x = lane.Viewport.ToX(map.SecondsAt(hit.At));
-            double distance = position.X < x ? x - position.X : Math.Max(0, position.X - (x + 12));
+            double distance = position.X < x ? x - position.X : Math.Max(0, position.X - (x + width));
             if (distance <= 4 && distance < bestDistance)
             {
                 best = hit;
@@ -131,8 +168,10 @@ public sealed class DrumLane(DrumsViewModel drums, DrumVoiceId voice) : Timeline
 
         if (hit is null)
         {
-            drums.AddHitAt(voice, TickAt(position.X, lane), snap: !shift);
-            return false;
+            // A click adds a hit and a drag selects a range; which one is decided by how far the pointer moves.
+            emptyPress = position;
+            rangeDragging = false;
+            return true;
         }
 
         if (shift || !drums.Selected.Contains(hit.Id))
@@ -148,6 +187,16 @@ public sealed class DrumLane(DrumsViewModel drums, DrumVoiceId voice) : Timeline
 
     public override void OnMoved(PointerEventArgs e, Point position, TimelineLaneContext lane, bool captured)
     {
+        if (captured && emptyPress is { } start && lane.TempoMap is not null)
+        {
+            rangeDragging |= Math.Abs(position.X - start.X) >= RangeDragThreshold;
+            if (rangeDragging)
+            {
+                drums.RangePreview = (TickAt(start.X, lane), TickAt(position.X, lane));
+                lane.Timeline.RedrawAll();
+            }
+            return;
+        }
         if (!captured || pressed is null || lane.TempoMap is null)
             return;
         // Move by whole grid steps: the snapped pointer's offset from the snapped press position.
@@ -163,6 +212,19 @@ public sealed class DrumLane(DrumsViewModel drums, DrumVoiceId voice) : Timeline
 
     public override void OnReleased(PointerReleasedEventArgs e, Point position, TimelineLaneContext lane)
     {
+        if (emptyPress is { } start)
+        {
+            bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            bool wasRange = rangeDragging;
+            EndDrag(lane);
+            if (lane.TempoMap is null)
+                return;
+            if (wasRange)
+                drums.SelectRange(TickAt(start.X, lane), TickAt(position.X, lane), extend: shift);
+            else
+                drums.AddHitAt(voice, TickAt(start.X, lane), snap: !shift);
+            return;
+        }
         Tick delta = dragDelta;
         bool moved = dragging && delta != Tick.Zero;
         EndDrag(lane);
@@ -176,6 +238,9 @@ public sealed class DrumLane(DrumsViewModel drums, DrumVoiceId voice) : Timeline
     {
         pressed = null;
         dragging = false;
+        emptyPress = null;
+        rangeDragging = false;
+        drums.RangePreview = null;
         dragDelta = Tick.Zero;
         lane.Timeline.RedrawAll();
     }

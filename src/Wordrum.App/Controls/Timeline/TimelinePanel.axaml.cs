@@ -9,7 +9,8 @@ using Wordrum.Core.Model;
 namespace Wordrum.App.Controls.Timeline;
 
 /// <summary>
-/// The timeline as a panel: a title, optional page tools, a Fit button, and the lanes (ruler, sections, beats, waveform).
+/// The timeline as a panel: a title, optional page tools, a Fit button, and the lanes (ruler, sections, beats, and
+/// waveforms or, on the Drums page, a short mix strip and the drum lanes).
 /// Its DataContext is the <see cref="BeatGridViewModel"/>, which every page shares, so zoom and scroll carry across pages.
 /// While playing it pages the view to keep the playhead visible.
 /// </summary>
@@ -87,11 +88,18 @@ public partial class TimelinePanel : UserControl
         Timeline.Lanes.Clear();
         Timeline.Lanes.AddRange([new RulerLane(), new SectionLane(), new BeatMarkerLane()]);
         if (Drums is { } drums)
+        {
+            // A short strip of the mix to click or drag on to move the playhead, above the drum lanes.
+            Timeline.Lanes.Add(WaveformLane.Compact());
             Timeline.Lanes.AddRange(drums.LaneOrder.Select(voice => new DrumLane(drums, voice)));
+            Timeline.Lanes.Add(new ScrubLane()); // the space below the kit moves the playhead too
+        }
         // Keyframes are off for now, so there is no keyframe lane; ShowKeyframeLane is kept for when they return.
         if (ShowSyllableLane)
             Timeline.Lanes.Add(new SyllableLane());
-        Timeline.Lanes.AddRange([new WaveformLane(), WaveformLane.ForStem(StemKind.Vocals), WaveformLane.ForStem(StemKind.Drums)]);
+        // The Drums page has only its short mix strip (above), not the full-height waveforms.
+        if (Drums is null)
+            Timeline.Lanes.AddRange([new WaveformLane(), WaveformLane.ForStem(StemKind.Vocals), WaveformLane.ForStem(StemKind.Drums)]);
     }
 
     private void OnKitChanged(object? sender, EventArgs e) => BuildLanes();

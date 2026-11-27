@@ -98,6 +98,69 @@ public static class DrumCommands
             return WithHits(project, kept.AddRange(moved));
         });
 
+    /// <summary>
+    /// Copies a pattern <paramref name="times"/> times, each copy <paramref name="step"/> further on (a negative step
+    /// copies to the left). The pattern is the hits <paramref name="ids"/> in the span that starts at
+    /// <paramref name="start"/> and is as long as the step; each copy's span is cleared on every voice first, so the
+    /// copy replaces what was there. Copies keep their voice and velocity and are manual; anything before the start of
+    /// the song is left out.
+    /// </summary>
+    public static IEditCommand RepeatHits(IReadOnlyCollection<DrumHitId> ids, Tick start, Tick step, int times) => new EditCommand(
+        times == 1 ? "Copy drum pattern" : $"Copy drum pattern ×{times}",
+        ChangeScope.Drums | ChangeScope.Meta,
+        project =>
+        {
+            if (step == Tick.Zero || times < 1)
+                return project;
+            var set = ids.ToHashSet();
+            ImmutableArray<DrumHit> hits = Hits(project);
+            DrumHit[] pattern = [.. hits.Where(h => set.Contains(h.Id))];
+            if (pattern.Length == 0)
+                return project;
+            Tick length = step < Tick.Zero ? -step : step;
+            var targets = new List<(Tick From, Tick To)>();
+            var copies = new List<DrumHit>();
+            for (int k = 1; k <= times; k++)
+            {
+                Tick from = start + step * k;
+                targets.Add((from, from + length));
+                foreach (DrumHit hit in pattern)
+                {
+                    Tick at = hit.At + step * k;
+                    if (at < Tick.Zero)
+                        continue;
+                    project = project.AllocateId(out int id);
+                    copies.Add(hit with { Id = new DrumHitId(id), At = at, DetectedSeconds = null, Source = Source.Manual });
+                }
+            }
+            ImmutableArray<DrumHit> kept = hits.RemoveAll(h => targets.Any(t => h.At >= t.From && h.At < t.To));
+            return WithHits(project, kept.AddRange(copies));
+        });
+
+    /// <summary>
+    /// Adds copies of hits (a paste): each on its voice at its tick, with its velocity. A pasted hit replaces a hit of
+    /// the same voice at the same tick; hits on voices no longer in the kit, or before the start, are left out.
+    /// </summary>
+    public static IEditCommand PasteHits(IReadOnlyCollection<(DrumVoiceId Voice, Tick At, float Velocity)> hits) => new EditCommand(
+        hits.Count == 1 ? "Paste drum hit" : "Paste drum hits",
+        ChangeScope.Drums | ChangeScope.Meta,
+        project =>
+        {
+            var kit = Kit(project).Select(v => v.Id).ToHashSet();
+            var pasted = new List<DrumHit>();
+            foreach ((DrumVoiceId voice, Tick at, float velocity) in hits.DistinctBy(h => (h.Voice, h.At)))
+            {
+                if (!kit.Contains(voice) || at < Tick.Zero)
+                    continue;
+                project = project.AllocateId(out int id);
+                pasted.Add(new DrumHit { Id = new DrumHitId(id), VoiceId = voice, At = at, Velocity = Math.Clamp(velocity, 0f, 1f), Source = Source.Manual });
+            }
+            if (pasted.Count == 0)
+                return project;
+            var landed = pasted.Select(h => (h.VoiceId, h.At)).ToHashSet();
+            return WithHits(project, Hits(project).RemoveAll(h => landed.Contains((h.VoiceId, h.At))).AddRange(pasted));
+        });
+
     /// <summary>Sets the hits' velocity (0..1).</summary>
     public static IEditCommand SetVelocity(IReadOnlyCollection<DrumHitId> ids, float velocity) => new EditCommand(
         "Set velocity",

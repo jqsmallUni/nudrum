@@ -74,7 +74,26 @@
                         ToolTip.Tip="Remove the selected hits (Delete)" />
               </Grid>
               <TextBlock Classes="caption" TextWrapping="Wrap"
-                         Text="Click a lane to add a hit (snapped to the grid; Shift: not snapped). Click a hit to select it, Shift+click for several, and drag to move them along the grid. Right-click a hit or press Delete to remove it." />
+                         Text="Click a lane to add a hit (snapped to the grid; Shift: not snapped). Click a hit to select it, Shift+click for several, or drag across empty space to select every hit in that stretch on all lanes. Drag selected hits to move them along the grid. Right-click a hit or press Delete to remove it. Ctrl+C copies the selected hits and Ctrl+V pastes them at the playhead, starting on the grid step it's in." />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Repeat" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding Drums.PatternText}" />
+              <Grid ColumnDefinitions="118,*" IsEnabled="{Binding Drums.HasSelection}">
+                <TextBlock Classes="label" Text="Copies" VerticalAlignment="Center" ToolTip.Tip="How many copies each press makes, one after another" />
+                <NumericUpDown Grid.Column="1" Value="{Binding Drums.RepeatTimes}" Minimum="1" Maximum="256" Increment="1" FormatString="0" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="4" IsEnabled="{Binding Drums.HasSelection}">
+                <Button Content="◀ Copy left" HorizontalAlignment="Stretch" Command="{Binding Drums.CopyLeftCommand}"
+                        ToolTip.Tip="Copy the pattern into the bars before it, replacing what's there" />
+                <Button Grid.Column="1" Content="Copy right ▶" HorizontalAlignment="Stretch" Command="{Binding Drums.CopyRightCommand}"
+                        ToolTip.Tip="Copy the pattern into the bars after it, replacing what's there" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Each copy clears its bars on every lane first, so it replaces whatever was there. The last copy is selected afterwards, so pressing again carries on from it." />
             </StackPanel>
           </Expander>
         </StackPanel>

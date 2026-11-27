@@ -107,7 +107,7 @@ public sealed partial class DrumsViewModel : ObservableObject
 
     public string SelectionText => selected.Count switch
     {
-        0 => "Click a lane to add a hit; click a hit to select it.",
+        0 => "Click a lane to add a hit; click a hit to select it, or drag across the lanes to select every hit in between.",
         1 => "1 hit selected.",
         _ => $"{selected.Count} hits selected."
     };
@@ -169,11 +169,128 @@ public sealed partial class DrumsViewModel : ObservableObject
             workspace.Execute(DrumCommands.Quantize(Drums.Grid, [.. selected]));
     }
 
+    /// <summary>
+    /// Selects every hit, on every voice, from <paramref name="from"/> to <paramref name="to"/> (either way round); with
+    /// <paramref name="extend"/> they're added to the selection.
+    /// </summary>
+    public void SelectRange(Tick from, Tick to, bool extend)
+    {
+        (Tick start, Tick end) = from <= to ? (from, to) : (to, from);
+        if (!extend)
+            selected.Clear();
+        foreach (DrumHit hit in Drums.Hits.IsDefault ? [] : Drums.Hits)
+            if (hit.At >= start && hit.At <= end)
+                selected.Add(hit.Id);
+        OnSelectionChanged();
+    }
+
+    /// <summary>The time range being dragged out on a lane, drawn across every lane; null when not dragging.</summary>
+    public (Tick From, Tick To)? RangePreview { get; set; }
+
+    // ---------- Copy and paste ----------
+
+    /// <summary>The copied hits: voice, offset from the earliest copied hit, and velocity.</summary>
+    private (DrumVoiceId Voice, Tick Offset, float Velocity)[] clipboard = [];
+
+    public bool CanPaste => clipboard.Length > 0;
+
+    /// <summary>Copies the selected hits (Ctrl+C). Returns false when nothing is selected.</summary>
+    public bool CopySelection()
+    {
+        DrumHit[] hits = Drums.Hits.IsDefault ? [] : [.. Drums.Hits.Where(h => selected.Contains(h.Id))];
+        if (hits.Length == 0)
+            return false;
+        Tick first = hits.Min(h => h.At);
+        clipboard = [.. hits.Select(h => (h.VoiceId, h.At - first, h.Velocity))];
+        OnPropertyChanged(nameof(CanPaste));
+        return true;
+    }
+
+    /// <summary>
+    /// Pastes the copied hits (Ctrl+V) with the earliest one at the start of the grid step the playhead is in, keeping
+    /// their spacing, and selects them. Returns false when there's nothing to paste or no beat grid.
+    /// </summary>
+    public bool Paste()
+    {
+        if (clipboard.Length == 0 || workspace.Project?.Song.TempoMap is not { HasGrid: true } map)
+            return false;
+        Tick at = Tick.Max(Tick.Zero, Drums.Grid.ToQuantizeGrid().Floor(map.TickAt(workspace.Transport.PositionSeconds)));
+        var hits = clipboard.Select(c => (c.Voice, At: at + c.Offset, c.Velocity)).ToArray();
+        if (!workspace.Execute(DrumCommands.PasteHits(hits)))
+            return false;
+        var landing = hits.Select(h => (h.Voice, h.At)).ToHashSet();
+        selected.Clear();
+        foreach (DrumHit hit in Drums.Hits.IsDefault ? [] : Drums.Hits)
+            if (landing.Contains((hit.VoiceId, hit.At)))
+                selected.Add(hit.Id);
+        OnSelectionChanged();
+        return true;
+    }
+
+    // ---------- Repeat ----------
+
+    /// <summary>
+    /// The whole bars the selected hits span, as (start, length), or null without a selection or beat grid. This is the
+    /// pattern the copy buttons repeat, and the distance each copy moves.
+    /// </summary>
+    public (Tick Start, Tick Length, int FirstBar, int LastBar)? Pattern
+    {
+        get
+        {
+            if (selected.Count == 0 || workspace.Project?.Song.TempoMap is not { HasGrid: true } map || Drums.Hits.IsDefault)
+                return null;
+            Tick[] ticks = [.. Drums.Hits.Where(h => selected.Contains(h.Id)).Select(h => h.At)];
+            if (ticks.Length == 0)
+                return null;
+            int firstBar = map.BarAt(ticks.Min()).Bar, lastBar = map.BarAt(ticks.Max()).Bar;
+            int startBeat = map.FirstBeatOfBar(firstBar);
+            return (Tick.FromBeats(startBeat), Tick.FromBeats(map.FirstBeatOfBar(lastBar + 1) - startBeat), firstBar, lastBar);
+        }
+    }
+
+    public string PatternText => Pattern is not { } p
+        ? "Select hits to repeat them. The pattern is the whole bars they span."
+        : p.FirstBar == p.LastBar
+            ? $"Pattern: bar {p.FirstBar} (1 bar)."
+            : $"Pattern: bars {p.FirstBar}–{p.LastBar} ({p.LastBar - p.FirstBar + 1} bars).";
+
+    /// <summary>How many copies one press of a copy button makes.</summary>
+    [ObservableProperty]
+    private decimal repeatTimes = 1;
+
+    [RelayCommand]
+    private void CopyLeft() => Repeat(-1);
+
+    [RelayCommand]
+    private void CopyRight() => Repeat(1);
+
+    /// <summary>
+    /// Copies the selected pattern <see cref="RepeatTimes"/> times to one side, then selects the furthest copy, so the
+    /// next press carries on from there.
+    /// </summary>
+    private void Repeat(int direction)
+    {
+        if (Pattern is not { } pattern)
+            return;
+        int times = Math.Max(1, (int)RepeatTimes);
+        Tick step = pattern.Length * direction;
+        Tick shift = step * times;
+        var landing = Drums.Hits.Where(h => selected.Contains(h.Id)).Select(h => (h.VoiceId, At: h.At + shift)).ToHashSet();
+        if (!workspace.Execute(DrumCommands.RepeatHits([.. selected], pattern.Start, step, times)))
+            return;
+        selected.Clear();
+        foreach (DrumHit hit in Drums.Hits.IsDefault ? [] : Drums.Hits)
+            if (landing.Contains((hit.VoiceId, hit.At)))
+                selected.Add(hit.Id);
+        OnSelectionChanged();
+    }
+
     private void OnSelectionChanged()
     {
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(VelocityPercent));
+        OnPropertyChanged(nameof(PatternText));
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -207,6 +324,7 @@ public sealed partial class DrumsViewModel : ObservableObject
         OnPropertyChanged(nameof(SwingPercent));
         OnPropertyChanged(nameof(VelocityPercent));
         OnPropertyChanged(nameof(HasProject));
+        OnPropertyChanged(nameof(PatternText));
         if (kitChanged)
             KitChanged?.Invoke(this, EventArgs.Empty);
         SelectionChanged?.Invoke(this, EventArgs.Empty);

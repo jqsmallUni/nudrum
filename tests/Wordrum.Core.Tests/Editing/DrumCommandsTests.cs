@@ -76,4 +76,23 @@ public class DrumCommandsTests
         p = DrumCommands.Quantize(new DrumGrid { Division = GridDivision.Eighth, Swing = 1 }).Apply(p);
         Assert.Equal([Tick.FromBeats(0.75), Tick.FromBeats(2.75)], p.Song.Drums.Hits.Select(h => h.At));
     }
+
+    [Fact]
+    public void Repeating_clears_each_target_span_on_every_voice_and_skips_before_the_start()
+    {
+        Project p = WithKit();
+        DrumVoiceId kick = Voice(p, DrumKind.Kick), snare = Voice(p, DrumKind.Snare);
+        p = DrumCommands.AddHit(kick, Tick.FromBeats(4), 0.5f).Apply(p);     // the pattern: bar 2
+        p = DrumCommands.AddHit(snare, Tick.FromBeats(9)).Apply(p);          // in bar 3: cleared
+        p = DrumCommands.AddHit(kick, Tick.FromBeats(14)).Apply(p);          // in bar 4: untouched by one copy
+        DrumHitId first = p.Song.Drums.Hits[0].Id;
+
+        Project right = DrumCommands.RepeatHits([first], Tick.FromBeats(4), Tick.FromBeats(4), 1).Apply(p);
+        Assert.Equal([(kick, 4), (kick, 8), (kick, 14)], right.Song.Drums.Hits.Select(h => (h.VoiceId, (int)h.At.Beats)));
+        Assert.Equal(0.5f, right.Song.Drums.Hits[1].Velocity);
+        Assert.Equal(3, right.Song.Drums.Hits.Select(h => h.Id).Distinct().Count());
+
+        Project left = DrumCommands.RepeatHits([first], Tick.FromBeats(4), -Tick.FromBeats(4), 3).Apply(p);
+        Assert.Equal([0, 4, 9, 14], left.Song.Drums.Hits.Select(h => (int)h.At.Beats));   // copies 2 and 3 fall before the start
+    }
 }
