@@ -33,14 +33,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Selected = new VerseSelectionViewModel(Workspace, Display, Selection);
         Styles = new StylesViewModel(Workspace);
         Syllables = new SyllablesViewModel(Workspace, platform.SharedWordList, BeatGrid);
+        Drums = new Wordrum.App.Stages.Drums.DrumsViewModel(Workspace, BeatGrid);
         // On the Syllables page, pressing play starts from the first selected note.
         Workspace.Transport.PlayFrom = () => CurrentPage == AppPage.Syllables ? Syllables.SelectionStartSeconds : null;
         pages = new()
         {
             [AppPage.BeatMap] = BeatGrid,
             [AppPage.Syllables] = Syllables,
-            [AppPage.Drums] = new TranscribePage("Drums",
-                "Drum transcription arrives in Phase 6: kick, snare and hi-hat lanes on this timeline, with quantise and swing.", BeatGrid),
+            [AppPage.Drums] = new DrumsPage(BeatGrid, Drums),
             [AppPage.Lyrics] = new VisualisePage("Lyrics", VisualiseMode.Lyrics,
                 "Phase 5 adds selecting syllables on the display, per-syllable styles and transitions, rhyme groups and row choice.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles),
             [AppPage.Placement] = new VisualisePage("Placement", VisualiseMode.Placement,
@@ -67,6 +67,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ProjectWorkspace Workspace { get; }
 
     public ProjectStageViewModel ProjectStage { get; }
+
+    /// <summary>The Drums page: the kit, its lanes of hits, the grid and the selected hits.</summary>
+    public Wordrum.App.Stages.Drums.DrumsViewModel Drums { get; }
 
     public BeatGridViewModel BeatGrid { get; }
 

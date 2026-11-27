@@ -129,6 +129,10 @@ public partial class MainView : UserControl, IWorkspaceUi
             case Key.Up or Key.Down when viewModel.CurrentPageViewModel is VisualisePage && !IsInList():
                 e.Handled = viewModel.Selected.MoveByKey(e.Key == Key.Up ? -1 : +1);
                 break;
+            case Key.Delete or Key.Back when viewModel.CurrentPage == AppPage.Drums && viewModel.Drums.HasSelection:
+                viewModel.Drums.DeleteSelection();
+                e.Handled = true;
+                break;
             case Key.T when viewModel.CurrentPage == AppPage.BeatMap:
                 viewModel.BeatGrid.Tap();
                 e.Handled = true;

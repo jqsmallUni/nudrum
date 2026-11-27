@@ -23,6 +23,9 @@ public enum AppPage
     Debug
 }
 
+/// <summary>The Drums page: the timeline with a lane per drum voice, and the kit, grid and selection inspector.</summary>
+public sealed record DrumsPage(BeatGridViewModel Timeline, Wordrum.App.Stages.Drums.DrumsViewModel Drums);
+
 /// <summary>A transcription page that isn't built yet: the full-screen timeline plus an inspector explaining what's coming.</summary>
 public sealed record TranscribePage(string Title, string Coming, BeatGridViewModel Timeline);
 

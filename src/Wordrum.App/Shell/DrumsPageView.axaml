@@ -1,0 +1,84 @@
+<shell:InspectorPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:Wordrum.App.Shell"
+             xmlns:controls="clr-namespace:Wordrum.App.Controls"
+             xmlns:timeline="clr-namespace:Wordrum.App.Controls.Timeline"
+             xmlns:drums="clr-namespace:Wordrum.App.Stages.Drums"
+             x:Class="Wordrum.App.Shell.DrumsPageView"
+             x:DataType="shell:DrumsPage"
+             x:CompileBindings="True">
+  <!-- Drums page: the timeline with one lane per drum voice, and the kit, grid and selection on the right. -->
+  <Grid x:Name="PageGrid" ColumnDefinitions="*,8,300">
+    <timeline:TimelinePanel DataContext="{Binding Timeline}" Title="Drums"
+                            Drums="{Binding $parent[shell:InspectorPage].((shell:DrumsPage)DataContext).Drums}" />
+
+    <GridSplitter Grid.Column="1" />
+
+    <Border Grid.Column="2" Classes="panel inspector">
+      <ScrollViewer>
+        <StackPanel Margin="12,8,12,12" Spacing="4" IsEnabled="{Binding Drums.HasProject}">
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Kit" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <StackPanel Spacing="6" IsVisible="{Binding !Drums.HasKit}">
+                <TextBlock Classes="label" TextWrapping="Wrap" Text="No drum voices yet. Start with a kick, snare and hi-hat, or add your own." />
+                <Button Content="Add kick, snare and hi-hat" HorizontalAlignment="Stretch" Command="{Binding Drums.AddDefaultKitCommand}" />
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding Drums.Voices}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="drums:DrumVoiceItem">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="6">
+                      <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" />
+                      <Button Grid.Column="1" Content="✕" Padding="0" Width="28" HorizontalContentAlignment="Center"
+                              Command="{Binding RemoveCommand}" ToolTip.Tip="Remove this voice and its hits" />
+                      <controls:ColourField Grid.Row="1" Value="{Binding Colour}" />
+                      <TextBlock Grid.Row="1" Grid.Column="1" Classes="caption" Text="{Binding HitText}" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Content="Add voice" HorizontalAlignment="Stretch" Command="{Binding Drums.AddVoiceCommand}"
+                      ToolTip.Tip="Add a drum sound with its own lane (a clap, a crash, an 808…)" />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Grid" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto" RowSpacing="4">
+                <TextBlock Classes="label" Text="Division" VerticalAlignment="Center" ToolTip.Tip="The grid new and moved hits snap to" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Drums.Divisions}" SelectedItem="{Binding Drums.Division}" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Swing (%)" VerticalAlignment="Center"
+                           ToolTip.Tip="Delays every second grid step: 0 straight, about 67 a triplet feel, 100 dotted" />
+                <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Drums.SwingPercent}" Minimum="0" Maximum="100" Increment="5" FormatString="0.#" />
+              </Grid>
+              <Button Content="Quantise every hit" HorizontalAlignment="Stretch" Command="{Binding Drums.QuantizeAllCommand}"
+                      ToolTip.Tip="Snap every hit to the grid (detected hits snap from where they were heard)" />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Selection" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding Drums.SelectionText}" />
+              <Grid ColumnDefinitions="118,*" IsEnabled="{Binding Drums.HasSelection}">
+                <TextBlock Classes="label" Text="Velocity (%)" VerticalAlignment="Center" ToolTip.Tip="How hard the hits are; effects scale with it" />
+                <NumericUpDown Grid.Column="1" Value="{Binding Drums.VelocityPercent}" Minimum="0" Maximum="100" Increment="5" FormatString="0" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="4" IsEnabled="{Binding Drums.HasSelection}">
+                <Button Content="Quantise" HorizontalAlignment="Stretch" Command="{Binding Drums.QuantizeSelectionCommand}" />
+                <Button Grid.Column="1" Content="Delete" HorizontalAlignment="Stretch" Command="{Binding Drums.DeleteSelectionCommand}"
+                        ToolTip.Tip="Remove the selected hits (Delete)" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Click a lane to add a hit (snapped to the grid; Shift: not snapped). Click a hit to select it, Shift+click for several, and drag to move them along the grid. Right-click a hit or press Delete to remove it." />
+            </StackPanel>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</shell:InspectorPage>
