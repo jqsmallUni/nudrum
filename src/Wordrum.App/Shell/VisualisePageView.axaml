@@ -68,7 +68,8 @@
                           ToolTip.Tip="Merge the selected syllables' notes into one; the syllables after them move back" />
                 </Grid>
                 <TextBlock Classes="caption" TextWrapping="Wrap" Text="Drag the selected syllable's edges on the display to change its start and length (snaps to quarter and third beats; Shift: finer)." />
-                <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" Margin="0,4,0,0">
+                <!-- RowSpacing 0: the phase-style rows below are hidden (Features.PhaseStyles); restore 4 with them. -->
+                <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="0" Margin="0,4,0,0">
                   <TextBlock Classes="label" Text="Style" VerticalAlignment="Center" ToolTip.Tip="These syllables' own style" />
                   <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.OwnStyle}" />
                   <!-- Hidden while phase styles are switched off (Features.PhaseStyles): a syllable has one style. -->
@@ -78,6 +79,15 @@
                   <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.OwnActiveStyle}" IsVisible="False" />
                   <TextBlock Grid.Row="3" Classes="label" Text="After" VerticalAlignment="Center" IsVisible="False" />
                   <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.OwnPostStyle}" IsVisible="False" />
+                </Grid>
+                <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto" RowSpacing="4" Margin="0,4,0,0">
+                  <TextBlock Classes="label" Text="Transition" VerticalAlignment="Center"
+                             ToolTip.Tip="How these syllables appear; the song's follows the Entrance settings" />
+                  <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Selected.TransitionChoices}" SelectedItem="{Binding Selected.OwnTransition}" />
+                  <CheckBox Grid.Row="1" Content="Own lead-in" IsChecked="{Binding Selected.OwnLeadIn}" VerticalAlignment="Center"
+                            ToolTip.Tip="How long before they're sung these syllables start to appear, in beats; off uses the song's lead-in" />
+                  <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Selected.LeadInBeats}" Minimum="0" Maximum="8" Increment="0.05" FormatString="0.###"
+                                 IsEnabled="{Binding Selected.OwnLeadIn}" />
                 </Grid>
                 <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding Selected.SelectionRhyme}" Margin="0,4,0,0" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
@@ -200,7 +210,8 @@
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsLyrics}">
             <Expander.Header><TextBlock Classes="strong" Text="Stressed syllables" /></Expander.Header>
             <StackPanel Spacing="6">
-              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+              <!-- RowSpacing 0: the phase-style rows are hidden (Features.PhaseStyles); restore 4 with them. -->
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="0">
                 <!-- Hidden while phase styles are switched off (Features.PhaseStyles): a syllable has one style. -->
                 <TextBlock Classes="label" Text="Entrance" VerticalAlignment="Center" ToolTip.Tip="Every syllable's style while it makes its entrance (the lead-in)" IsVisible="False" />
                 <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Styles.Choices}" SelectedItem="{Binding Styles.PreStyle}" IsVisible="False" />

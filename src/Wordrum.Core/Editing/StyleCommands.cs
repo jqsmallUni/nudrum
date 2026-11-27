@@ -133,6 +133,10 @@ public static class StyleCommands
             return d with { SyllableOverrides = overrides };
         });
 
+    /// <summary>Sets the syllables' own transition, or with null makes them follow the song's again.</summary>
+    public static IEditCommand SetSyllableTransition(IReadOnlyCollection<SyllableId> syllables, TransitionKind? transition) =>
+        SetSyllableStyles(syllables, d => d with { Transition = transition }, transition is null ? "Use the song's transition" : $"Transition: {transition}");
+
     private static IEditCommand SetDisplay(string name, Func<LyricDisplay, LyricDisplay> change) => new EditCommand(
         name,
         ChangeScope.Look,

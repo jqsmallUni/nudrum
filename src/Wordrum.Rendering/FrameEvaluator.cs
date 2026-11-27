@@ -86,7 +86,8 @@ public static class FrameEvaluator
                 FittedText text = look.Text;
                 if (text.Blob is not { } blob)
                     continue;
-                if (Transitions.Evaluate(timing, display.Transition, display.TransitionSpan, seconds) is not { } visual)
+                // A syllable's own transition, else the song's.
+                if (Transitions.Evaluate(timing, run.Transition ?? display.Transition, display.TransitionSpan, seconds) is not { } visual)
                     continue;
                 float alpha = visual.Alpha * rowAlpha;
                 if (alpha <= 0.001f)

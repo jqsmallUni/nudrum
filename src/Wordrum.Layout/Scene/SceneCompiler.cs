@@ -280,7 +280,8 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
             var run = new GlyphRun(
                 c.Runs.Count, syllable.Id, placement.Word, c.TimingIndex[syllable.Id], placement.Row, placement.IsPrimary,
                 (float)(placement.X * beatWidth), slot, resting.Text, resting.Fill,
-                entering == resting ? null : entering, sung == resting ? null : sung, stressed);
+                entering == resting ? null : entering, sung == resting ? null : sung, stressed,
+                c.Display.SyllableOverrides.GetValueOrDefault(syllable.Id)?.Transition);
             c.Rows[placement.Row].Runs.Add(run.Index);
             c.Runs.Add(run);
         }

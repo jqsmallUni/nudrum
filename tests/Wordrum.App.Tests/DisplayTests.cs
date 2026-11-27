@@ -204,6 +204,36 @@ public class DisplayTests
     }
 
     [Fact]
+    public async Task The_selection_can_have_its_own_transition_and_lead_in()
+    {
+        var (vm, _) = await OpenVerseAsync();
+        Syllable round = vm.Workspace.Project!.Song.Lyrics.Phrases[1].Words[0].Syllables[0];
+        var selected = vm.Selected;
+        vm.Selection.Set([round.Id]);
+        Assert.Null(selected.OwnTransition!.Kind);                   // follows the song's at first
+        Assert.False(selected.OwnLeadIn);
+
+        selected.OwnTransition = selected.TransitionChoices.First(c => c.Kind == TransitionKind.Wipe);
+        selected.OwnLeadIn = true;
+        selected.LeadInBeats = 1;
+        await vm.Display.Idle;
+
+        Assert.Equal(TransitionKind.Wipe, vm.Workspace.Project!.Visualisation.Look.LyricDisplay.SyllableOverrides[round.Id].Transition);
+        Assert.Equal(Tick.FromBeats(1), vm.Workspace.Project!.Song.Lyrics.FindSyllable(round.Id)!.LeadIn);
+        CompiledScene scene = vm.Display.Scene;
+        GlyphRun run = scene.Runs.First(r => r.Syllable == round.Id);
+        Assert.Equal(TransitionKind.Wipe, run.Transition);
+        SyllableTiming timing = scene.Timing[run.Timing];
+        double beat = 60 / scene.TempoMap.BpmAt(round.Onset);
+        Assert.Equal(timing.Onset - beat, timing.LeadInStart, 3);     // a whole beat of lead-in now
+
+        selected.OwnLeadIn = false;                                   // back to the song's
+        selected.OwnTransition = selected.TransitionChoices[0];
+        Assert.Null(vm.Workspace.Project!.Song.Lyrics.FindSyllable(round.Id)!.LeadIn);
+        Assert.False(vm.Workspace.Project!.Visualisation.Look.LyricDisplay.SyllableOverrides.ContainsKey(round.Id));
+    }
+
+    [Fact]
     public async Task Pins_are_counted_and_unpin_all_clears_them()
     {
         var (vm, _) = await OpenVerseAsync();

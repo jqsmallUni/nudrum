@@ -155,6 +155,24 @@ public static class LyricsCommands
             return RhythmCommands.Pour(updated);
         });
 
+    /// <summary>
+    /// Sets the syllables' own lead-in (how long before it's sung each starts to appear), or with null makes them use
+    /// the song's lead-in again. One undoable edit.
+    /// </summary>
+    public static IEditCommand SetLeadIns(IReadOnlyCollection<SyllableId> syllables, Tick? leadIn) => new EditCommand(
+        leadIn is null ? "Use the song's lead-in" : "Set lead-in",
+        ChangeScope.Lyrics,
+        project =>
+        {
+            Lyrics lyrics = project.Song.Lyrics;
+            foreach (SyllableId id in syllables)
+            {
+                if (lyrics.FindSyllable(id) is { } current && current.LeadIn != leadIn)
+                    lyrics = lyrics.UpdateSyllable(id, s => s with { LeadIn = leadIn });
+            }
+            return lyrics == project.Song.Lyrics ? project : project with { Song = project.Song with { Lyrics = lyrics } };
+        });
+
     /// <summary>Sets (or with null, clears) one syllable's own sound, overriding the dictionary for this occurrence only.</summary>
     public static IEditCommand SetSoundOverride(SyllableId id, SyllableSoundOverride? sound) => new EditCommand(
         sound is null ? "Reset syllable sound" : "Change syllable sound",

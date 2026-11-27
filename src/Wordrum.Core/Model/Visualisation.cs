@@ -270,7 +270,10 @@ public sealed record SyllableDisplay
     public StyleId? ActiveStyle { get; set; }
     public StyleId? PostStyle { get; set; }
 
-    public bool IsEmpty => Style is null && PreStyle is null && ActiveStyle is null && PostStyle is null;
+    /// <summary>The syllable's own transition; null uses the song's (<see cref="LyricDisplay.Transition"/>).</summary>
+    public TransitionKind? Transition { get; set; }
+
+    public bool IsEmpty => Style is null && PreStyle is null && ActiveStyle is null && PostStyle is null && Transition is null;
 
     public StyleId? For(SyllablePhase phase) => phase switch
     {

@@ -794,13 +794,14 @@ Each phase ends with something that runs.
 - **Beat lines and the beat ruler.** Beat lines are drawn behind the text at each beat of the row the ruler is reading, within the camera's width (not its padding), bolder on each bar's downbeat; colours and thicknesses are placement settings. The beat ruler is a strip along the bottom (from the "Music ruler FINAL" designs): half-beat ticks, beats numbered by their place in the bar (the downbeat as 1, or the bar's number), the row's syllables as ticks rising from the bottom (stressed ones twice as tall) and a playhead. It moves to the next row only as that row's first syllable starts entering. Its colours, size and margins are placement settings.
 - **Styles and fonts.** Named styles (font, size, colour, weight, axis fitting) with a base style; a style for stressed syllables; a style per selected syllable. Fonts are installed families (the font menu shows each name in its own font) or font files, which are copied into the package's `fonts/` folder (on pick, or on the next save for files elsewhere on disk). Variants copy fonts with the audio.
 - **Selection and handles.** Click, Shift+click and double-click select syllables and words on the display. The Selection panel pins rows (Up/Down buttons and arrow keys, which may move words to rows that are off screen), splits and merges notes, sets a syllable's style and its rhyme group. Dragging a selected syllable's edges moves its note's start and end (quarter and triplet snapping, Shift for 1/48 beat). Rhyme groups are created, coloured and edited by hand, with one song-wide highlight padding.
+- **Transition and lead-in per selection.** The Selection panel gives selected syllables their own transition (`SyllableDisplay.Transition`) and lead-in (`Syllable.LeadIn`), each defaulting to the song's Entrance settings.
 - **Stress.** The Syllables page has a Stressed toggle (S) for the selected notes, stored as each syllable's own correction; stressed notes have an amber bar in the rhythm grid.
 - **Show slide** draws syllables where they're sung (grid + slide) rather than on the grid; rows are still chosen from the grid. **Stretch** and **Typewriter** transitions were added in Phase 4.
 - **Variants**: *Create variant* makes a new package for another canvas shape (camera width scaled, row layouts kept, pins cleared) linked to its source; *Pull changes* copies the source's song (and optionally its look) in as one undoable change.
 - **Full screen** hides everything but the top bar (Esc to leave).
 - **Switched off for now** (`Wordrum.Core.Features`; code, model and tests kept, the hidden controls marked in the XAML): keyframes (every setting is one value for the whole song; the timeline keyframe lane was removed with the ruler) and phase styles (entering / sung / after styles; a syllable keeps one style). Per-syllable keyframes were not built.
 - **Persistence.** Schema 6 turns the ruler into the standard regime (its starting values become one row layout, the camera and padding; later keys are dropped) and moves the row mode from words to the regime; schema 7 splits the padding into left and right. The model's properties are `{ get; set; }`, not `init`: the source-generated reader set missing `init` properties to zero, so settings added after a file was saved came back as 0 or null.
-- Not yet: lead-in edited per syllable (the song-wide lead-in still applies), rhyme highlights sized for a syllable's other looks (moot while phase styles are off), and more regimes, or several in one song.
+- Not yet: rhyme highlights sized for a syllable's other looks (moot while phase styles are off), and the proposals in §12, Future additions.
 
 | Phase | Deliverable | Contents |
 |---|---|---|
@@ -840,3 +841,9 @@ Phases 6 and 7 can run in either order, or overlap.
 ### Still open
 
 None at the moment. Revisit transparent layer export on the web (WebM with alpha or PNG sequence) and a built-in separator only if they turn out to be needed.
+
+### Future additions (proposed, not scheduled)
+
+- **Placement handles on the display.** Since the ruler's handles went with the ruler (Phase 5), the placement regime is edited only in the inspector. Handles on the Placement page could drag the camera's width and its left and right padding, and a row's width and shift, with a guide and label while dragging (as the note-edge handles do).
+- **More placement regimes**, and switching between regimes during a song (the placement spec allows several per verse).
+- **Keyframes and phase styles back on** (`Wordrum.Core.Features`), with per-syllable keyframes.

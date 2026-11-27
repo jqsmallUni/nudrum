@@ -145,7 +145,8 @@ public sealed record GlyphRun(
     SKColor Fill,
     RunLook? Entering = null,
     RunLook? Sung = null,
-    bool Stressed = false)
+    bool Stressed = false,
+    TransitionKind? Transition = null)
 {
     /// <summary>The look at a moment: entering until it's sung, sung until it ends, then the resting look.</summary>
     public RunLook LookAt(double seconds, SyllableTiming timing) =>

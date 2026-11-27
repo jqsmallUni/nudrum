@@ -340,6 +340,61 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
         Execute(StyleCommands.SetSyllableStyles([.. Selection.Syllables], d => change(d, value.Id)));
     }
 
+    // ---------- Transition and lead-in ----------
+    // The selected syllables' own transition and lead-in; "the song's" (null) follows the Entrance settings.
+
+    /// <summary>A transition the selection can use; a null kind follows the song's.</summary>
+    public sealed record TransitionChoice(TransitionKind? Kind, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
+    public TransitionChoice[] TransitionChoices { get; } =
+        [new(null, "The song's"), .. Enum.GetValues<TransitionKind>().Select(k => new TransitionChoice(k, k.ToString()))];
+
+    [ObservableProperty]
+    private TransitionChoice? ownTransition;
+
+    partial void OnOwnTransitionChanged(TransitionChoice? value)
+    {
+        if (syncing || value is null || Selection.IsEmpty)
+            return;
+        Execute(StyleCommands.SetSyllableTransition([.. Selection.Syllables], value.Kind));
+    }
+
+    /// <summary>Whether the selection has its own lead-in (otherwise it uses the song's).</summary>
+    [ObservableProperty]
+    private bool ownLeadIn;
+
+    /// <summary>The selection's own lead-in, in beats.</summary>
+    [ObservableProperty]
+    private decimal leadInBeats;
+
+    partial void OnOwnLeadInChanged(bool value) => ApplyLeadIn();
+
+    partial void OnLeadInBeatsChanged(decimal value)
+    {
+        if (OwnLeadIn)
+            ApplyLeadIn();
+    }
+
+    private void ApplyLeadIn()
+    {
+        if (syncing || Selection.IsEmpty)
+            return;
+        Execute(LyricsCommands.SetLeadIns([.. Selection.Syllables], OwnLeadIn ? Tick.FromBeats(Math.Max(0, (double)LeadInBeats)) : null));
+    }
+
+    /// <summary>Shows the first selected syllable's transition and lead-in (it stands for the selection).</summary>
+    private void SyncTiming(Project? project)
+    {
+        Syllable? first = project?.Song.Lyrics.AllSyllables().FirstOrDefault(s => Selection.Syllables.Contains(s.Id));
+        TransitionKind? kind = first is null ? null : project!.Visualisation.Look.LyricDisplay.SyllableOverrides.GetValueOrDefault(first.Id)?.Transition;
+        OwnTransition = TransitionChoices.First(c => c.Kind == kind);
+        OwnLeadIn = first?.LeadIn is not null;
+        LeadInBeats = Math.Round((decimal)(first?.LeadIn?.Beats ?? project?.Visualisation.Look.LyricDisplay.DefaultLeadInBeats ?? 0.2), 3);
+    }
+
     private void SyncStyles(Project? project)
     {
         Typography typography = project?.Visualisation.Look.Typography ?? new Typography();
@@ -449,6 +504,7 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
             Project? project = workspace.Project;
             SyncGroups(project);
             SyncStyles(project);
+            SyncTiming(project);
 
             // The first selected word's row settings stand for the selection.
             WordRow? row = Selection.Words is [var first, ..] && project is not null ? project.Visualisation.Layout.WordRows.GetValueOrDefault(first.Id) : null;
