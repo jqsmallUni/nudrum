@@ -84,7 +84,7 @@ public sealed partial class DrumEffectsViewModel : ObservableObject
 
     private DrumVoice? Voice => SelectedVoice is { } choice && !Drums.Kit.IsDefault ? Drums.Kit.FirstOrDefault(v => v.Id == choice.Id) : null;
 
-    private DrumEffect Effect => Voice is { } voice ? Display.EffectFor(voice) : new DrumEffect();
+    private DrumEffect Effect => Voice is { } voice ? Display.EffectFor(voice, Drums.Kit) : new DrumEffect();
 
     private void Change(Func<DrumEffect, DrumEffect> change, string name = "Edit drum effect")
     {
@@ -114,6 +114,7 @@ public sealed partial class DrumEffectsViewModel : ObservableObject
     public static Choice<DrumEffectKind>[] Kinds { get; } =
     [
         new(DrumEffectKind.None, "None"),
+        new(DrumEffectKind.Point, "Point"),
         new(DrumEffectKind.Flash, "Flash"),
         new(DrumEffectKind.Shockwave, "Shockwave"),
         new(DrumEffectKind.Particles, "Particles")
@@ -132,6 +133,9 @@ public sealed partial class DrumEffectsViewModel : ObservableObject
     public bool ShowsEffect => Effect.Kind != DrumEffectKind.None;
     public bool IsParticles => Effect.Kind == DrumEffectKind.Particles;
     public bool IsShockwave => Effect.Kind == DrumEffectKind.Shockwave;
+
+    /// <summary>Points hold their size; for the other kinds the size is how far they reach.</summary>
+    public string SizeLabel => Effect.Kind == DrumEffectKind.Point ? "Dot size (%)" : "Size (%)";
 
     /// <summary>The effect's colour: its own, or the voice's.</summary>
     public string Colour
@@ -274,7 +278,7 @@ public sealed partial class DrumEffectsViewModel : ObservableObject
     private void RaiseEffectChanged()
     {
         foreach (string name in (string[])[
-            nameof(HasOwnEffect), nameof(Kind), nameof(ShowsEffect), nameof(IsParticles), nameof(IsShockwave), nameof(Colour), nameof(HasOwnColour),
+            nameof(HasOwnEffect), nameof(Kind), nameof(ShowsEffect), nameof(IsParticles), nameof(IsShockwave), nameof(SizeLabel), nameof(Colour), nameof(HasOwnColour),
             nameof(SizePercent), nameof(Lifetime), nameof(IntensityPercent), nameof(RandomnessPercent), nameof(Count), nameof(ThicknessPercent),
             nameof(AnchorY), nameof(AnchorX), nameof(IsOnActiveRow), nameof(IsFixedY), nameof(IsFixedX),
             nameof(OffsetYPercent), nameof(FixedYPercent), nameof(FixedXPercent)])

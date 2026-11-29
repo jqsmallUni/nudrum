@@ -140,6 +140,34 @@ public class FrameEvaluatorTests : IDisposable
     }
 
     [Fact]
+    public void Default_drum_points_sit_under_the_syllable_on_their_beat_and_move_with_its_row()
+    {
+        CompiledScene lyrics = Compile();
+        GlyphRun round = lyrics.Runs[4];                                           // "round", on row 2
+        double onset = lyrics.Timing[round.Timing].Onset;
+        CompiledScene scene = Compile(p =>
+        {
+            p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
+            Wordrum.Core.Time.Tick at = p.Song.TempoMap.TickAt(onset);
+            p = Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[0].Id, at).Apply(p);   // kick
+            return Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[2].Id, at).Apply(p); // hi-hat
+        });
+
+        foreach (double seconds in (double[])[onset + 0.2, onset + 1.9])
+        {
+            FrameDescription frame = FrameEvaluator.Evaluate(scene, seconds);
+            GlyphItem glyph = frame.Glyphs.Single(g => g.Syllable == round.Syllable);
+            Assert.Equal(2, frame.Effects.Count);
+            Assert.All(frame.Effects, e => Assert.Equal(EffectShape.Dot, e.Shape));
+            Assert.All(frame.Effects, e => Assert.Equal(glyph.X, e.Centre.X, 2));   // on the syllable's beat
+            float[] below = [.. frame.Effects.Select(e => e.Centre.Y - glyph.Y).Order()];
+            Assert.Equal(0.03f * 1080, below[0], 2);                              // kick: first lane under the row
+            Assert.Equal((0.03f + 2 * 0.022f) * 1080, below[1], 2);               // hi-hat: two lanes further down
+        }
+        Assert.Empty(FrameEvaluator.Evaluate(scene, onset + 2.01).Effects);       // gone after two seconds
+    }
+
+    [Fact]
     public void The_active_row_sits_at_its_height_and_older_rows_move_up()
     {
         CompiledScene scene = Compile();

@@ -83,8 +83,8 @@ public class DrumEffectTests
         p = DrumCommands.AddHit(kick, Tick.FromBeats(2)).Apply(p);
         p = DrumCommands.AddHit(snare, Tick.FromBeats(2)).Apply(p);
 
-        Assert.NotEmpty(At(p, 1.05).Effects);                                 // the kick's default shockwave
-        Assert.DoesNotContain(At(p, 1.05).Effects, e => e.Shape != EffectShape.Ring);
+        EffectItem point = Assert.Single(At(p, 1.05).Effects);                // the kick's default point, not the snare
+        Assert.Equal(EffectShape.Dot, point.Shape);
         Assert.Empty(At(DrumCommands.SetEffectsVisible(false).Apply(p), 1.05).Effects);
     }
 

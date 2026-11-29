@@ -135,7 +135,8 @@ public class DrumsTests
 
         Assert.Equal(["Kick", "Snare", "Hi-hat"], effects.Voices.Select(v => v.Name));
         Assert.Equal("Kick", effects.SelectedVoice!.Name);                 // the first voice is picked
-        Assert.Equal(DrumEffectKind.Shockwave, effects.Kind.Value);          // a kick's default
+        Assert.Equal(DrumEffectKind.Point, effects.Kind.Value);              // the default
+        Assert.Equal(DrumAnchorX.Beat, effects.AnchorX.Value);
         Assert.False(effects.HasOwnEffect);
 
         effects.SelectedVoice = effects.Voices[1];
@@ -148,7 +149,7 @@ public class DrumsTests
         Assert.Equal(effects.Voices[1].Colour, effects.Colour);              // the voice's colour until one is picked
 
         vm.Workspace.Undo();
-        Assert.Equal(DrumAnchorX.Random, effects.AnchorX.Value);
+        Assert.Equal(DrumAnchorX.Beat, effects.AnchorX.Value);
         Assert.Equal("Snare", effects.SelectedVoice!.Name);                 // the pick survives edits
 
         effects.OpenDrumsPageCommand.Execute(null);

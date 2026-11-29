@@ -113,8 +113,8 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
     }
 
     /// <summary>
-    /// 6. The drum hits whose voices show an effect, in time order. Each takes its voice's effect (its own or its kind's
-    /// default) and colour (the effect's own or the voice's).
+    /// 6. The drum hits whose voices show an effect, in time order. Each takes its voice's effect (its own or the default
+    /// for its lane) and colour (the effect's own or the voice's).
     /// </summary>
     private static DrumTrack? BuildDrums(CompileContext c)
     {
@@ -126,7 +126,7 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         var voices = new Dictionary<DrumVoiceId, (DrumEffect Effect, SKColor Colour)>();
         foreach (DrumVoice voice in drums.Kit)
         {
-            DrumEffect effect = display.EffectFor(voice);
+            DrumEffect effect = display.EffectFor(voice, drums.Kit);
             if (effect.Kind == DrumEffectKind.None || effect.Lifetime <= 0 || effect.Intensity <= 0 || effect.Size <= 0)
                 continue;
             voices[voice.Id] = (effect, ParseColour(effect.Colour ?? voice.Colour, SKColors.White));

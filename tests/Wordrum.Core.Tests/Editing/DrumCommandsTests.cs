@@ -102,16 +102,19 @@ public class DrumCommandsTests
         Project p = WithKit();
         DrumVoiceId kick = Voice(p, DrumKind.Kick), snare = Voice(p, DrumKind.Snare), hats = Voice(p, DrumKind.HiHat);
         DrumVoice Of(Project q, DrumVoiceId id) => q.Song.Drums.Kit.First(v => v.Id == id);
-        Assert.Equal(DrumEffectKind.Shockwave, p.Visualisation.Look.DrumDisplay.EffectFor(Of(p, kick)).Kind);
+        DrumEffect Default(Project q, DrumVoiceId id) => q.Visualisation.Look.DrumDisplay.EffectFor(Of(q, id), q.Song.Drums.Kit);
+        Assert.All([kick, snare, hats], id => Assert.Equal((DrumEffectKind.Point, DrumAnchorX.Beat), (Default(p, id).Kind, Default(p, id).AnchorX)));
+        Assert.True(Default(p, kick).OffsetY < Default(p, snare).OffsetY && Default(p, snare).OffsetY < Default(p, hats).OffsetY);   // lanes, top down
 
         p = DrumCommands.SetEffect(kick, e => e with { Size = 0.3 }).Apply(p);
         DrumEffect own = p.Visualisation.Look.DrumDisplay.Effects[kick];
-        Assert.Equal((DrumEffectKind.Shockwave, 0.3), (own.Kind, own.Size));  // the rest of the default is kept
+        Assert.Equal((DrumEffectKind.Point, 0.3), (own.Kind, own.Size));      // the rest of the default is kept
         p = DrumCommands.SetEffect(snare, e => e with { Colour = "#123456" }).Apply(p);
 
         Project copied = DrumCommands.CopyEffectToAll(kick).Apply(p);
-        Assert.All([snare, hats], id => Assert.Equal(0.3, copied.Visualisation.Look.DrumDisplay.EffectFor(Of(copied, id)).Size));
+        Assert.All([snare, hats], id => Assert.Equal(0.3, Default(copied, id).Size));
         Assert.Equal("#123456", copied.Visualisation.Look.DrumDisplay.Effects[snare].Colour);   // keeps its colour
+        Assert.Equal(Default(p, hats).OffsetY, Default(copied, hats).OffsetY);                 // and its lane
 
         Assert.False(DrumCommands.ResetEffect(kick).Apply(p).Visualisation.Look.DrumDisplay.Effects.ContainsKey(kick));
         Assert.False(DrumCommands.RemoveVoice(kick).Apply(p).Visualisation.Look.DrumDisplay.Effects.ContainsKey(kick));

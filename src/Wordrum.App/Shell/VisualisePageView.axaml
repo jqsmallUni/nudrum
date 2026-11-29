@@ -479,12 +479,12 @@
                   <Button Grid.Column="1" Content="↺" Padding="0" Width="28" HorizontalContentAlignment="Center"
                           Command="{Binding DrumEffects.UseVoiceColourCommand}" IsVisible="{Binding DrumEffects.HasOwnColour}" ToolTip.Tip="Use the voice's colour" />
                 </Grid>
-                <TextBlock Grid.Row="2" Classes="label" Text="Size (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
-                           ToolTip.Tip="How far the effect reaches, in percent of the screen's height" />
-                <NumericUpDown Grid.Row="2" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.SizePercent}" Minimum="0.5" Maximum="100" Increment="1" FormatString="0.#" />
+                <TextBlock Grid.Row="2" Classes="label" Text="{Binding DrumEffects.SizeLabel}" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
+                           ToolTip.Tip="How big the effect is (a point's radius; how far the others reach), in percent of the screen's height" />
+                <NumericUpDown Grid.Row="2" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.SizePercent}" Minimum="0.1" Maximum="100" Increment="0.1" FormatString="0.##" />
                 <TextBlock Grid.Row="3" Classes="label" Text="Lasts (s)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
                            ToolTip.Tip="How long each hit's effect stays on screen" />
-                <NumericUpDown Grid.Row="3" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.Lifetime}" Minimum="0.05" Maximum="4" Increment="0.05" FormatString="0.##" />
+                <NumericUpDown Grid.Row="3" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.Lifetime}" Minimum="0.05" Maximum="10" Increment="0.25" FormatString="0.##" />
                 <TextBlock Grid.Row="4" Classes="label" Text="Intensity (%)" VerticalAlignment="Center" IsVisible="{Binding DrumEffects.ShowsEffect}"
                            ToolTip.Tip="How strong the effect is at its peak; each hit's velocity scales it" />
                 <NumericUpDown Grid.Row="4" Grid.Column="1" IsVisible="{Binding DrumEffects.ShowsEffect}" Value="{Binding DrumEffects.IntensityPercent}" Minimum="0" Maximum="100" Increment="5" FormatString="0" />
@@ -502,7 +502,7 @@
                 <Button Content="Copy to all voices" HorizontalAlignment="Stretch" Command="{Binding DrumEffects.CopyToAllCommand}"
                         ToolTip.Tip="Give every voice this effect (each keeps its own colour)" />
                 <Button Grid.Column="1" Content="Reset" HorizontalAlignment="Stretch" Command="{Binding DrumEffects.ResetCommand}" IsEnabled="{Binding DrumEffects.HasOwnEffect}"
-                        ToolTip.Tip="Back to the default effect for this kind of drum" />
+                        ToolTip.Tip="Back to the default: a point at each hit's beat, in this voice's row under the lyrics" />
               </Grid>
             </StackPanel>
           </Expander>
@@ -526,7 +526,7 @@
                 <NumericUpDown Grid.Row="4" Grid.Column="1" IsVisible="{Binding DrumEffects.IsFixedX}" Value="{Binding DrumEffects.FixedXPercent}" Minimum="0" Maximum="100" Increment="1" FormatString="0.#" />
               </Grid>
               <TextBlock Classes="caption" TextWrapping="Wrap"
-                         Text="Each effect stays where it started while it plays. Play or scrub the timeline to preview it." />
+                         Text="Effects on the active row move with it as the display scrolls; fixed ones stay put on screen. Play or scrub the timeline to preview them." />
             </StackPanel>
           </Expander>
 

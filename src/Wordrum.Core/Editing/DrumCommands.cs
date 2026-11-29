@@ -55,7 +55,7 @@ public static class DrumCommands
 
     // ---------- Effects (how hits show on the display) ----------
 
-    /// <summary>Changes a voice's effect, starting from its current one (its own, or its kind's default).</summary>
+    /// <summary>Changes a voice's effect, starting from its current one (its own, or the default for its lane).</summary>
     public static IEditCommand SetEffect(DrumVoiceId id, Func<DrumEffect, DrumEffect> change, string name = "Edit drum effect") => new EditCommand(
         name,
         ChangeScope.Look,
@@ -64,11 +64,11 @@ public static class DrumCommands
             if (Kit(project).FirstOrDefault(v => v.Id == id) is not { } voice)
                 return project;
             DrumDisplay display = project.Visualisation.Look.DrumDisplay;
-            DrumEffect current = display.EffectFor(voice), next = change(current);
+            DrumEffect current = display.EffectFor(voice, Kit(project)), next = change(current);
             return next == current ? project : WithDrumDisplay(project, d => d with { Effects = d.Effects.SetItem(id, next) });
         });
 
-    /// <summary>Puts a voice's effect back to its kind's default.</summary>
+    /// <summary>Puts a voice's effect back to the default.</summary>
     public static IEditCommand ResetEffect(DrumVoiceId id) => new EditCommand(
         "Reset drum effect",
         ChangeScope.Look,
@@ -76,7 +76,7 @@ public static class DrumCommands
             ? WithDrumDisplay(project, d => d with { Effects = d.Effects.Remove(id) })
             : project);
 
-    /// <summary>Copies one voice's effect to every other voice, keeping each voice's own colour.</summary>
+    /// <summary>Copies one voice's effect to every other voice, keeping each voice's own colour and height.</summary>
     public static IEditCommand CopyEffectToAll(DrumVoiceId from) => new EditCommand(
         "Copy drum effect to every voice",
         ChangeScope.Look,
@@ -86,10 +86,14 @@ public static class DrumCommands
             if (kit.FirstOrDefault(v => v.Id == from) is not { } source)
                 return project;
             DrumDisplay display = project.Visualisation.Look.DrumDisplay;
-            DrumEffect effect = display.EffectFor(source);
+            DrumEffect effect = display.EffectFor(source, kit);
             var effects = display.Effects;
             foreach (DrumVoice voice in kit.Where(v => v.Id != from))
-                effects = effects.SetItem(voice.Id, effect with { Colour = display.EffectFor(voice).Colour });
+            {
+                // Each voice keeps its own colour and its own height, so the voices' points stay in separate rows.
+                DrumEffect own = display.EffectFor(voice, kit);
+                effects = effects.SetItem(voice.Id, effect with { Colour = own.Colour, OffsetY = own.OffsetY, FixedY = own.FixedY });
+            }
             return WithDrumDisplay(project, d => d with { Effects = effects });
         });
 
