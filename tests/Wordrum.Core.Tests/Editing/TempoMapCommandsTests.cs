@@ -108,4 +108,56 @@ public class TempoMapCommandsTests
         Assert.Same(project, TempoMapCommands.MergeWithPrevious(0).Apply(project));
         Assert.Same(project, TempoMapCommands.UpdateSection(5, s => s with { Bars = 2 }).Apply(project));
     }
+
+    // ---------- Detected grids ----------
+
+    [Fact]
+    public void A_detected_grid_replaces_automatic_sections()
+    {
+        TempoMap placeholder = Apply(TempoMapCommands.Generate(120, 0, 60, Source.Auto), new TempoMap());
+        BeatSection detected = BeatSection.FromBpm(0.4, 93, 4, 4, 40) with { Source = Source.Auto };
+
+        TempoMap after = Apply(TempoMapCommands.ApplyDetected([detected]), placeholder);
+
+        Assert.Equal(detected, after.Sections.Single());
+    }
+
+    [Fact]
+    public void A_detected_grid_fits_around_manual_sections_in_whole_bars()
+    {
+        // Manual section: 4 bars at 120 BPM from 10 s to 18 s. Detected: 2 s bars from 0 s to 40 s.
+        var manual = new TempoMap { Sections = [BeatSection.FromBpm(10, 120, 4, 4, 4)] };
+        BeatSection detected = BeatSection.FromBpm(0, 120, 4, 4, 20) with { DownbeatSeconds = 0.5 };
+
+        TempoMap after = Apply(TempoMapCommands.ApplyDetected([detected]), manual);
+
+        Assert.Null(after.FindProblem());
+        Assert.Equal(3, after.Sections.Length);
+        Assert.Equal((0.5, 4, Source.Auto), (after.Sections[0].DownbeatSeconds, after.Sections[0].Bars, after.Sections[0].Source));   // 0.5–8.5 s
+        Assert.Equal(manual.Sections[0], after.Sections[1]);
+        Assert.Equal((18.5, 11, Source.Auto), (after.Sections[2].DownbeatSeconds, after.Sections[2].Bars, after.Sections[2].Source)); // 18.5–40.5 s
+    }
+
+    [Fact]
+    public void A_detected_grid_can_replace_manual_sections_too()
+    {
+        var manual = new TempoMap { Sections = [BeatSection.FromBpm(10, 120, 4, 4, 4)] };
+        BeatSection detected = BeatSection.FromBpm(0.5, 100, 4, 4, 20) with { Source = Source.Auto };
+
+        TempoMap after = Apply(TempoMapCommands.ApplyDetected([detected], keepManual: false), manual);
+
+        Assert.Equal(detected, after.Sections.Single());
+    }
+
+    [Fact]
+    public void Editing_a_detected_section_makes_it_manual()
+    {
+        var detected = new TempoMap { Sections = [BeatSection.FromBpm(0, 100, 4, 4, 8) with { Source = Source.Auto }] };
+
+        TempoMap unchanged = Apply(TempoMapCommands.UpdateSection(0, s => s), detected);
+        TempoMap edited = Apply(TempoMapCommands.UpdateSection(0, s => s with { Bars = 9 }), detected);
+
+        Assert.Same(detected, unchanged);
+        Assert.Equal(Source.Manual, edited.Sections[0].Source);
+    }
 }

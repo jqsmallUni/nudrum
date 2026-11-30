@@ -51,7 +51,7 @@ public sealed partial class BeatSectionItemViewModel(BeatGridViewModel owner) : 
             BeatSection s = map.Sections[sectionIndex];
             int firstBar = map.StartBar(sectionIndex);
             Index = sectionIndex;
-            Title = $"Beat section {sectionIndex + 1}";
+            Title = $"Beat section {sectionIndex + 1}" + (s.Source == Wordrum.Core.Source.Auto ? " (auto)" : "");
             Summary = $"Bars {firstBar}–{firstBar + s.Bars - 1} · {FormatTime(s.DownbeatSeconds)} to {FormatTime(s.EndSeconds)}";
             Numerator = s.Numerator;
             Denominator = s.Denominator;

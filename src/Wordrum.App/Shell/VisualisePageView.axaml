@@ -114,6 +114,12 @@
                          ToolTip.Tip="Extra space every rhyme highlight gets around its text, as a percentage of the screen height" />
               <NumericUpDown Grid.Column="1" Value="{Binding Settings.RhymePaddingPercent}" Minimum="0" Maximum="10" Increment="0.1" FormatString="0.##" />
             </Grid>
+            <Grid ColumnDefinitions="*,4,*">
+              <Button Content="Suggest rhymes" Command="{Binding Selected.SuggestRhymesCommand}" HorizontalAlignment="Stretch"
+                      ToolTip.Tip="Groups each verse's stressed syllables by vowel sound, like the Transcriber's colours. Replaces earlier suggestions; your own groups and members stay. Undo takes them back." />
+              <Button Grid.Column="2" Content="Clear suggested" Command="{Binding Selected.ClearSuggestedRhymesCommand}" HorizontalAlignment="Stretch"
+                      ToolTip.Tip="Takes out every suggested member, keeping the ones you placed yourself." />
+            </Grid>
             <ItemsControl ItemsSource="{Binding Selected.Groups}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="visualise:RhymeGroupItem">

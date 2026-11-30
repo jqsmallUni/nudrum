@@ -20,4 +20,9 @@
         <ProjectReference Include="..\Wordrum.App\Wordrum.App.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- Run with the Demucs environment's Python (see DesktopVocalAligner). -->
+        <None Include="Scripts\align_syllables.py" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
 </Project>

@@ -30,6 +30,47 @@
             </Grid>
           </Expander>
 
+          <!-- Beat detection (Phase 7): applied straight away as one undoable edit; the buttons re-apply variations. -->
+          <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Detect beats" /></Expander.Header>
+            <StackPanel Spacing="4">
+              <Button Content="Detect beats" Command="{Binding DetectBeatsCommand}" HorizontalAlignment="Stretch"
+                      ToolTip.Tip="Finds the tempo, beats and downbeats (from the drum stem when there is one) and replaces the automatic beat sections. Undo puts the old grid back." />
+              <CheckBox Content="Keep my sections" IsChecked="{Binding KeepManualSections}"
+                        ToolTip.Tip="Sections you made or edited stay as they are; detected sections fill only the rest of the song." />
+              <ProgressBar Minimum="0" Maximum="1" Value="{Binding DetectionProgress}" IsVisible="{Binding IsDetecting}" />
+              <TextBlock Text="{Binding DetectionSummary}" TextWrapping="Wrap" IsVisible="{Binding HasDetection}" />
+              <StackPanel Spacing="4" IsVisible="{Binding HasDetection}">
+                <Grid ColumnDefinitions="*,4,*" >
+                  <Button Content="Half time" Command="{Binding HalfTempoCommand}" HorizontalAlignment="Stretch"
+                          ToolTip.Tip="Half the tempo: one beat for every two detected." />
+                  <Button Grid.Column="2" Content="Double time" Command="{Binding DoubleTempoCommand}" HorizontalAlignment="Stretch"
+                          ToolTip.Tip="Double the tempo: a beat between every two detected." />
+                </Grid>
+                <Grid ColumnDefinitions="84,*,4,*">
+                  <TextBlock Classes="label" Text="Downbeat" />
+                  <Button Grid.Column="1" Content="◀ Earlier" Command="{Binding DownbeatEarlierCommand}" HorizontalAlignment="Stretch"
+                          ToolTip.Tip="Bar lines one beat earlier. Use when bar 1 lands on beat 2." />
+                  <Button Grid.Column="3" Content="Later ▶" Command="{Binding DownbeatLaterCommand}" HorizontalAlignment="Stretch"
+                          ToolTip.Tip="Bar lines one beat later. Use when bar 1 lands on beat 4 of the bar before." />
+                </Grid>
+                <TextBlock Classes="label" Text="Other tempos" IsVisible="{Binding HasTempoChoices}" />
+                <ItemsControl ItemsSource="{Binding TempoChoices}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="beatgrid:TempoChoice">
+                      <Button Content="{Binding Label}" Margin="0,0,4,4"
+                              Command="{Binding $parent[ItemsControl].((beatgrid:BeatGridViewModel)DataContext).UseTempoCommand}"
+                              CommandParameter="{Binding}" ToolTip.Tip="Track the beats at this tempo (BPM) instead." />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </Expander>
+
           <!-- Beat sections -->
           <Expander Classes="fold" IsExpanded="True">
             <Expander.Header><TextBlock Classes="strong" Text="Beat sections" /></Expander.Header>

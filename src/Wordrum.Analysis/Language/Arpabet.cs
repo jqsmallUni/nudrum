@@ -25,6 +25,21 @@ public static class Arpabet
 
     public static bool IsVowel(string phoneme) => Vowels.Contains(Split(phoneme).Symbol);
 
+    /// <summary>
+    /// How a consonant is made: nasal (M N NG), stop (P B T D K G), fricative (F V TH DH S Z SH ZH HH), affricate
+    /// (CH JH), liquid (L R) or glide (W Y). Endings in the same class are heard as slant rhymes (time / mine).
+    /// </summary>
+    public static string ConsonantClass(string consonant) => consonant switch
+    {
+        "M" or "N" or "NG" => "nasal",
+        "P" or "B" or "T" or "D" or "K" or "G" => "stop",
+        "F" or "V" or "TH" or "DH" or "S" or "Z" or "SH" or "ZH" or "HH" => "fricative",
+        "CH" or "JH" => "affricate",
+        "L" or "R" => "liquid",
+        "W" or "Y" => "glide",
+        _ => consonant
+    };
+
     // Consonant clusters English allows at the start of a syllable (beyond single consonants other than NG).
     // Used to split the consonants between two vowels: the next syllable takes the longest legal onset.
     private static readonly HashSet<string> LegalClusters = new(StringComparer.Ordinal)

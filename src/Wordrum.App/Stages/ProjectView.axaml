@@ -33,7 +33,18 @@
           <Expander.Header><TextBlock Classes="strong" Text="Stems" /></Expander.Header>
           <StackPanel Spacing="8">
             <TextBlock Classes="caption" TextWrapping="Wrap"
-                       Text="Optional vocal and drum stems from any separator (UVR, Demucs…). They're copied in and lined up with the mix automatically; nudge the offset if needed. A clean vocal makes syllable timing much easier to see." />
+                       Text="Optional vocal and drum stems: separate them here with Demucs, or import ones from any separator (UVR…). They're copied in and lined up with the mix automatically; nudge the offset if needed. A clean vocal makes syllable timing much easier to see." />
+            <StackPanel Spacing="4" IsVisible="{Binding CanSeparate}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Content="Separate with Demucs" Command="{Binding Workspace.SeparateStemsCommand}"
+                        ToolTip.Tip="Splits the song into vocal and drum stems with Demucs (htdemucs) and imports both. A minute or more on a CPU; the first run downloads the model." />
+                <Button Content="Locate Demucs…" Command="{Binding LocateSeparatorCommand}" IsVisible="{Binding SeparatorMissing}"
+                        ToolTip.Tip="Choose demucs.exe, or the python.exe Demucs is installed into." />
+              </StackPanel>
+              <CheckBox Content="Verses only" IsChecked="{Binding Workspace.SeparateVersesOnly}"
+                        ToolTip.Tip="Separate just the verses marked on the Beat map (plus a second either side): much faster. The stems are silent between verses. With no verses marked, the whole song is separated." />
+              <TextBlock Classes="caption" Text="{Binding SeparatorStatus}" TextWrapping="Wrap" />
+            </StackPanel>
             <TextBlock Classes="label" Text="{Binding VocalsSummary}" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Button Content="Import vocals…" Command="{Binding Workspace.ImportStemCommand}" CommandParameter="Vocals" />

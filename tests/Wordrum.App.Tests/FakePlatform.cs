@@ -11,7 +11,9 @@ internal sealed class FakePlatform(IProjectStorage? startupProject = null) : IPl
 {
     public FakeAudioOutput Output { get; } = new();
 
-    public IAudioDecoder AudioDecoder { get; } = new FakeDecoder();
+    public FakeDecoder Decoder { get; } = new();
+
+    public IAudioDecoder AudioDecoder => Decoder;
 
     public IBackgroundRunner BackgroundRunner { get; } = new InlineRunner();
 
@@ -24,6 +26,12 @@ internal sealed class FakePlatform(IProjectStorage? startupProject = null) : IPl
     public IExportPlatform Export => FakeExport;
 
     public ISharedWordList SharedWordList { get; } = new InMemorySharedWordList();
+
+    /// <summary>The syllable aligner, if a test gives one.</summary>
+    public IVocalAligner? VocalAligner { get; set; }
+
+    /// <summary>The stem separator, if a test gives one.</summary>
+    public IStemSeparator? StemSeparator { get; set; }
 
     /// <summary>What "create project" picks; null cancels.</summary>
     public IProjectStorage? NewProjectTarget { get; set; }
@@ -39,11 +47,13 @@ internal sealed class FakePlatform(IProjectStorage? startupProject = null) : IPl
 
     public Task<IProjectStorage?> PickVerseFileAsync(IStorageProvider storageProvider) => Task.FromResult<IProjectStorage?>(null);
 
-    /// <summary>Every file decodes to ten seconds of silence.</summary>
-    private sealed class FakeDecoder : IAudioDecoder
+    /// <summary>Every file decodes to <see cref="Audio"/>: ten seconds of silence unless a test sets it.</summary>
+    internal sealed class FakeDecoder : IAudioDecoder
     {
+        public DecodedAudio Audio { get; set; } = new(1000, 1, new float[10_000]);
+
         public Task<DecodedAudio> DecodeAsync(Stream source, string? fileNameHint = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new DecodedAudio(1000, 1, new float[10_000]));
+            Task.FromResult(Audio);
     }
 
     private sealed class InlineRunner : IBackgroundRunner
@@ -174,4 +184,50 @@ internal sealed class CountingEncoder : Wordrum.Export.IVideoEncoder
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+/// <summary>Writes two small files as the "separated" vocals and drums.</summary>
+internal sealed class FakeSeparator : IStemSeparator
+{
+    public string Name => "Fake";
+
+    public bool IsAvailable { get; set; } = true;
+
+    public string Status => IsAvailable ? "Fake separator" : "Not installed";
+
+    public int Runs { get; private set; }
+
+    /// <summary>What the last run was given.</summary>
+    public DecodedAudio? LastInput { get; private set; }
+
+    public async Task<SeparatedStems> SeparateAsync(DecodedAudio mix, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        Runs++;
+        LastInput = mix;
+        string folder = Path.Combine(Path.GetTempPath(), "wordrum-fake-stems-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string vocals = Path.Combine(folder, "vocals.wav"), drums = Path.Combine(folder, "drums.wav");
+        await File.WriteAllBytesAsync(vocals, [1, 2, 3], cancellationToken);
+        await File.WriteAllBytesAsync(drums, [4, 5, 6], cancellationToken);
+        progress?.Report(1);
+        return new SeparatedStems(folder, vocals, drums);
+    }
+
+    public Task<bool> LocateAsync(IStorageProvider storageProvider) => Task.FromResult(false);
+}
+
+/// <summary>Returns the times a test sets (in the vocal's time), and records what it was asked.</summary>
+internal sealed class FakeVocalAligner(params double?[] times) : IVocalAligner
+{
+    public bool IsAvailable => true;
+
+    public string Status => "Fake aligner";
+
+    public (double From, double To, IReadOnlyList<IReadOnlyList<string>> Words)? Last { get; private set; }
+
+    public Task<IReadOnlyList<double?>> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds, IReadOnlyList<IReadOnlyList<string>> words, CancellationToken cancellationToken = default)
+    {
+        Last = (fromSeconds, toSeconds, words);
+        return Task.FromResult<IReadOnlyList<double?>>(times);
+    }
 }

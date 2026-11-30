@@ -238,6 +238,113 @@ public static class RhythmCommands
         return null;
     }
 
+    /// <summary>
+    /// The syllables poured into the sung notes that start in [<paramref name="from"/>, <paramref name="to"/>), in sung
+    /// order: the ones a verse holds now.
+    /// </summary>
+    public static IReadOnlyList<Syllable> SyllablesIn(Project project, Tick from, Tick to)
+    {
+        ImmutableArray<RhythmNote> rhythm = Effective(project);
+        int before = rhythm.Count(n => !n.IsRest && n.Start < from);
+        int inside = rhythm.Count(n => !n.IsRest && n.Start >= from && n.Start < to);
+        return [.. project.Song.Lyrics.AllSyllables().Skip(before).Take(inside)];
+    }
+
+    /// <summary>The grids alignment writes onto: sixteenths and sixteenth triplets.</summary>
+    private static readonly long[] AlignmentGrids = [Tick.PerBeat / 4, Tick.PerBeat / 6];
+
+    /// <summary>
+    /// Rewrites the notes of [<paramref name="from"/>, <paramref name="to"/>) from the times the syllables there are
+    /// sung (Docs/PLAN.md §7: syllable alignment), one time per syllable in <see cref="SyllablesIn"/>, null where none
+    /// was found (spread evenly between its neighbours). Each syllable's note starts on the nearest sixteenth or
+    /// sixteenth triplet and its slide holds the rest, so it's sung exactly at the found time. A note lasts until the
+    /// next one starts, at most a beat; longer gaps become rests. The verse keeps its number of sung notes, so the
+    /// syllables of later verses stay where they are. Nothing happens when the count doesn't match.
+    /// </summary>
+    public static IEditCommand AlignVerse(Tick from, Tick to, IReadOnlyList<double?> sungSeconds, string name = "Align to vocal") => Edit(name, (rhythm, project) =>
+    {
+        int count = rhythm.Count(n => !n.IsRest && n.Start >= from && n.Start < to);
+        if (count == 0 || count != sungSeconds.Count || to <= from)
+            return rhythm;
+        TempoMap map = project.Song.TempoMap;
+        double[] seconds = FillGaps(sungSeconds, map.SecondsAt(from), map.SecondsAt(to));
+
+        var starts = new long[count];
+        var slides = new long[count];
+        long previous = long.MinValue;
+        long minimum = MinimumLength.Value;
+        for (int i = 0; i < count; i++)
+        {
+            long exact = map.TickAt(seconds[i]).Value;
+            long latest = to.Value - (count - i) * minimum; // room for the notes still to come
+            long grid = Math.Clamp(NearestGridTick(exact), from.Value, latest);
+            if (grid < previous + minimum)
+                grid = Math.Min(previous + minimum, latest);
+            starts[i] = grid;
+            slides[i] = exact - grid;
+            previous = grid;
+        }
+
+        var notes = new List<RhythmNote>();
+        if (starts[0] > from.Value)
+            notes.Add(new RhythmNote(from, new Tick(starts[0] - from.Value), IsRest: true));
+        for (int i = 0; i < count; i++)
+        {
+            long next = i + 1 < count ? starts[i + 1] : to.Value;
+            long length = Math.Min(next - starts[i], Tick.PerBeat);
+            notes.Add(new RhythmNote(new Tick(starts[i]), new Tick(length), Slide: new Tick(slides[i])));
+            if (next - starts[i] > length)
+                notes.Add(new RhythmNote(new Tick(starts[i] + length), new Tick(next - starts[i] - length), IsRest: true));
+        }
+
+        var result = ImmutableArray.CreateBuilder<RhythmNote>();
+        foreach (RhythmNote n in rhythm.Where(n => n.Start < from))
+            result.Add(n.End > from ? n with { Length = from - n.Start } : n);
+        result.AddRange(notes);
+        result.AddRange(rhythm.Where(n => n.Start >= to));
+        return result.ToImmutable();
+    });
+
+    private static long NearestGridTick(long tick)
+    {
+        long best = tick;
+        long bestDistance = long.MaxValue;
+        foreach (long step in AlignmentGrids)
+        {
+            long down = tick - ((tick % step) + step) % step;
+            foreach (long candidate in new[] { down, down + step })
+            {
+                long distance = Math.Abs(candidate - tick);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = candidate;
+                }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Missing times spread evenly between their neighbours (or the range's ends).</summary>
+    private static double[] FillGaps(IReadOnlyList<double?> times, double from, double to)
+    {
+        var result = new double[times.Count];
+        for (int i = 0; i < times.Count; i++)
+        {
+            if (times[i] is { } t)
+            {
+                result[i] = t;
+                continue;
+            }
+            int a = i - 1, b = i + 1;
+            while (b < times.Count && times[b] is null)
+                b++;
+            double left = a >= 0 ? result[a] : from, right = b < times.Count ? times[b]!.Value : to;
+            result[i] = left + (right - left) * (i - a) / (b - a);
+        }
+        return result;
+    }
+
     /// <summary>Replaces the whole rhythm (used when importing).</summary>
     public static IEditCommand SetRhythm(ImmutableArray<RhythmNote> rhythm, string name = "Set rhythm") => Edit(name, _ => rhythm);
 
