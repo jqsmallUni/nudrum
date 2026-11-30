@@ -1,0 +1,113 @@
+using SkiaSharp;
+using Wordrum.Core.Model;
+using Wordrum.Layout.Placement;
+using Wordrum.Layout.Scene;
+
+namespace Wordrum.Rendering;
+
+/// <summary>
+/// The drum overlay for one frame (Docs/PLAN.md §6.6): each hit whose symbol is still on screen adds it. A symbol sits
+/// at its hit's beat on the row of words that holds that beat, at its voice's height against the words (measured in
+/// text sizes), and moves with the row as the display scrolls. It arrives as its hit plays (fading in, moving into place along its in velocity and
+/// swelling briefly), holds, then fades out over the last quarter of its lifetime.
+/// </summary>
+public static class DrumSymbols
+{
+    /// <summary>How long a symbol takes to fade in, in seconds.</summary>
+    private const double AppearSeconds = 0.05;
+
+    /// <summary>How long the swell on the hit takes to settle, in seconds.</summary>
+    private const double PopSeconds = 0.16;
+
+    /// <summary>The share of the lifetime spent fading out, at the end.</summary>
+    private const double FadeShare = 0.25;
+
+    public static void Add(FrameDescription frame, CompiledScene scene, double seconds)
+    {
+        if (scene.Drums is not { } track || track.Events.IsDefaultOrEmpty)
+            return;
+        int end = track.FirstAtOrAfter(seconds + 1e-9);
+        GridRect camera = scene.Camera.At(seconds);
+        double beatNow = scene.TempoMap.BeatAtSeconds(seconds);
+        for (int i = track.FirstAtOrAfter(seconds - track.LongestLifetime); i < end; i++)
+        {
+            DrumEvent hit = track.Events[i];
+            if (seconds < hit.Seconds || seconds >= hit.EndSeconds)
+                continue;
+            AddSymbol(frame, scene, camera, track.TextSize, hit, seconds - hit.Seconds, Math.Max(0, beatNow - hit.Beat));
+        }
+    }
+
+    private static void AddSymbol(FrameDescription frame, CompiledScene scene, GridRect camera, float em, DrumEvent hit, double ageSeconds, double ageBeats)
+    {
+        DrumSymbol symbol = hit.Symbol;
+        float velocity = Math.Clamp(hit.Velocity, 0, 1);
+        SKPoint centre = Rest(scene, camera, em, hit);
+
+        // The entrance: moving at the in velocity as it appears, slowing to a stop at its place after InBeats. So it
+        // starts v·T/2 back along its path, and is (T − a)²·v / 2T short of its place at age a.
+        double inBeats = Math.Max(0, symbol.InBeats);
+        if (inBeats > 0 && ageBeats < inBeats)
+        {
+            double behind = (inBeats - ageBeats) * (inBeats - ageBeats) / (2 * inBeats);
+            centre.X -= (float)(symbol.InVelocityX * behind * em);
+            centre.Y += (float)(symbol.InVelocityY * behind * em); // positive is up, and screen y grows downwards
+        }
+
+        double lifetime = Math.Max(1e-6, symbol.LifetimeBeats);
+        double appear = Math.Min(1, ageSeconds / AppearSeconds);
+        double fadeFrom = lifetime * (1 - FadeShare);
+        double fade = ageBeats <= fadeFrom ? 1 : Math.Max(0, (lifetime - ageBeats) / (lifetime - fadeFrom));
+        float alpha = (float)(appear * fade) * (0.35f + 0.65f * velocity);
+        float pop = 1 + (float)(Math.Max(0, symbol.Pop) * Math.Max(0, 1 - ageSeconds / PopSeconds));
+        float size = (float)symbol.Size * em * pop;
+        if (alpha > 0.002f && size > 0)
+            frame.Symbols.Add(new SymbolItem(symbol.Shape, centre, size, symbol.Outline, hit.Colour, alpha, symbol.Invert));
+    }
+
+    /// <summary>
+    /// Where the symbol settles on screen now: across at the hit's beat on its row, down at its height against that
+    /// row's baseline. Both are world positions, so it moves with the words as the camera does. Without rows of lyrics
+    /// the beats wrap across the camera's width, at the active row's height.
+    /// </summary>
+    private static SKPoint Rest(CompiledScene scene, GridRect camera, float em, DrumEvent hit)
+    {
+        float bw = scene.BeatWidth, spacing = scene.RowSpacing;
+        float below = (float)hit.Symbol.Y * em;
+        if (RowOf(scene, hit) is { } row)
+            return new SKPoint((float)((row.XOf(hit.Beat) - camera.X) * bw), row.BaselineY - (float)(camera.Y * spacing) + below);
+
+        double width = Math.Max(1e-6, scene.Camera.CoreWidth);
+        double across = scene.Camera.CoreLeft + (hit.Beat % width + width) % width;
+        return new SKPoint((float)(across * bw), (float)(scene.Camera.RowPosition * scene.Height) + below);
+    }
+
+    /// <summary>
+    /// The row a hit belongs to: the one whose beats include the hit's beat, so its symbol lines up with the words sung
+    /// on that beat. When that row is more than a row away from the active one (drums with no lyrics nearby, such as
+    /// an intro), the active row instead. Null when there are no rows.
+    /// </summary>
+    private static CompiledRow? RowOf(CompiledScene scene, DrumEvent hit)
+    {
+        if (scene.Rows.IsDefaultOrEmpty)
+            return null;
+        int fallback = (int)Math.Round(scene.Camera.ActiveRowAt(hit.Seconds));
+        int active = Math.Clamp(scene.RulerRowAt(hit.Seconds, fallback), 0, scene.Rows.Length - 1);
+
+        int lo = 0, hi = scene.Rows.Length - 1, found = -1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (scene.Rows[mid].StartBeat <= hit.Beat + 1e-9)
+            {
+                found = mid;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+        return scene.Rows[found >= 0 && Math.Abs(found - active) <= 1 ? found : active];
+    }
+}

@@ -97,26 +97,23 @@ public class DrumCommandsTests
     }
 
     [Fact]
-    public void Effects_start_from_the_kind_default_and_can_be_reset_copied_and_removed()
+    public void Symbols_start_from_the_default_and_can_be_reset_copied_and_removed()
     {
         Project p = WithKit();
         DrumVoiceId kick = Voice(p, DrumKind.Kick), snare = Voice(p, DrumKind.Snare), hats = Voice(p, DrumKind.HiHat);
-        DrumVoice Of(Project q, DrumVoiceId id) => q.Song.Drums.Kit.First(v => v.Id == id);
-        DrumEffect Default(Project q, DrumVoiceId id) => q.Visualisation.Look.DrumDisplay.EffectFor(Of(q, id), q.Song.Drums.Kit);
-        Assert.All([kick, snare, hats], id => Assert.Equal((DrumEffectKind.Point, DrumAnchorX.Beat), (Default(p, id).Kind, Default(p, id).AnchorX)));
-        Assert.True(Default(p, kick).OffsetY < Default(p, snare).OffsetY && Default(p, snare).OffsetY < Default(p, hats).OffsetY);   // lanes, top down
+        DrumSymbol Of(Project q, DrumVoiceId id) => q.Visualisation.Look.DrumOverlay.SymbolFor(q.Song.Drums.Kit.First(v => v.Id == id), q.Song.Drums.Kit);
+        Assert.Equal((DrumSymbolShape.Square, DrumSymbolShape.Diamond, DrumSymbolShape.Dot), (Of(p, kick).Shape, Of(p, snare).Shape, Of(p, hats).Shape));
+        Assert.True(Of(p, snare).Y < Of(p, hats).Y && Of(p, hats).Y < Of(p, kick).Y);   // above, through and below the words
 
-        p = DrumCommands.SetEffect(kick, e => e with { Size = 0.3 }).Apply(p);
-        DrumEffect own = p.Visualisation.Look.DrumDisplay.Effects[kick];
-        Assert.Equal((DrumEffectKind.Point, 0.3), (own.Kind, own.Size));      // the rest of the default is kept
-        p = DrumCommands.SetEffect(snare, e => e with { Colour = "#123456" }).Apply(p);
+        p = DrumCommands.SetSymbol(kick, s => s with { LifetimeBeats = 8, InVelocityY = 0 }).Apply(p);
+        DrumSymbol own = p.Visualisation.Look.DrumOverlay.Symbols[kick];
+        Assert.Equal((DrumSymbolShape.Square, 8.0), (own.Shape, own.LifetimeBeats));   // the rest of the default is kept
 
-        Project copied = DrumCommands.CopyEffectToAll(kick).Apply(p);
-        Assert.All([snare, hats], id => Assert.Equal(0.3, Default(copied, id).Size));
-        Assert.Equal("#123456", copied.Visualisation.Look.DrumDisplay.Effects[snare].Colour);   // keeps its colour
-        Assert.Equal(Default(p, hats).OffsetY, Default(copied, hats).OffsetY);                 // and its lane
+        Project copied = DrumCommands.CopyAnimationToAll(kick).Apply(p);
+        Assert.All([snare, hats], id => Assert.Equal((8.0, 0.0), (Of(copied, id).LifetimeBeats, Of(copied, id).InVelocityY)));
+        Assert.Equal((DrumSymbolShape.Diamond, Of(p, snare).Y), (Of(copied, snare).Shape, Of(copied, snare).Y));   // keeps its look and place
 
-        Assert.False(DrumCommands.ResetEffect(kick).Apply(p).Visualisation.Look.DrumDisplay.Effects.ContainsKey(kick));
-        Assert.False(DrumCommands.RemoveVoice(kick).Apply(p).Visualisation.Look.DrumDisplay.Effects.ContainsKey(kick));
+        Assert.False(DrumCommands.ResetSymbol(kick).Apply(p).Visualisation.Look.DrumOverlay.Symbols.ContainsKey(kick));
+        Assert.False(DrumCommands.RemoveVoice(kick).Apply(p).Visualisation.Look.DrumOverlay.Symbols.ContainsKey(kick));
     }
 }

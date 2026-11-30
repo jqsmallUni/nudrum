@@ -126,33 +126,33 @@ public class DrumsTests
     }
 
     [Fact]
-    public async Task The_drum_effects_inspector_edits_the_picked_voice_and_opens_the_drums_page()
+    public async Task The_drum_overlay_inspector_edits_the_picked_voice_and_opens_the_drums_page()
     {
         MainViewModel vm = await OpenAsync();
-        var effects = vm.DrumEffects;
-        Assert.False(effects.HasKit);
+        var overlay = vm.DrumOverlay;
+        Assert.False(overlay.HasKit);
         vm.Drums.AddDefaultKitCommand.Execute(null);
 
-        Assert.Equal(["Kick", "Snare", "Hi-hat"], effects.Voices.Select(v => v.Name));
-        Assert.Equal("Kick", effects.SelectedVoice!.Name);                 // the first voice is picked
-        Assert.Equal(DrumEffectKind.Point, effects.Kind.Value);              // the default
-        Assert.Equal(DrumAnchorX.Beat, effects.AnchorX.Value);
-        Assert.False(effects.HasOwnEffect);
+        Assert.Equal(["Kick", "Snare", "Hi-hat"], overlay.Voices.Select(v => v.Name));
+        Assert.Equal("Kick", overlay.SelectedVoice!.Name);                  // the first voice is picked
+        Assert.Equal(DrumSymbolShape.Square, overlay.Shape.Value);           // a kick's default
+        Assert.Equal(45, overlay.YPercent);                                  // below the words
+        Assert.False(overlay.HasOwnSymbol);
 
-        effects.SelectedVoice = effects.Voices[1];
-        effects.Kind = Wordrum.App.Stages.Visualise.DrumEffectsViewModel.Kinds.Single(k => k.Value == DrumEffectKind.Particles);
-        effects.SizePercent = 20;
-        effects.AnchorX = Wordrum.App.Stages.Visualise.DrumEffectsViewModel.HorizontalAnchors.Single(a => a.Value == DrumAnchorX.Fixed);
-        DrumEffect snare = vm.Workspace.Project!.Visualisation.Look.DrumDisplay.Effects[effects.Voices[1].Id];
-        Assert.Equal((DrumEffectKind.Particles, 0.2, DrumAnchorX.Fixed), (snare.Kind, snare.Size, snare.AnchorX));
-        Assert.True(effects.IsParticles && effects.IsFixedX && effects.HasOwnEffect);
-        Assert.Equal(effects.Voices[1].Colour, effects.Colour);              // the voice's colour until one is picked
+        overlay.SelectedVoice = overlay.Voices[1];
+        overlay.Shape = Wordrum.App.Stages.Visualise.DrumOverlayViewModel.Shapes.Single(k => k.Value == DrumSymbolShape.Star);
+        overlay.LifetimeBeats = 2;
+        overlay.InVelocityXPercent = -50;
+        DrumSymbol snare = vm.Workspace.Project!.Visualisation.Look.DrumOverlay.Symbols[overlay.Voices[1].Id];
+        Assert.Equal((DrumSymbolShape.Star, 2.0, -0.5), (snare.Shape, snare.LifetimeBeats, snare.InVelocityX));
+        Assert.True(snare.Outline);                                          // the snare's default outline is kept
+        Assert.Equal(overlay.Voices[1].Colour, overlay.Colour);              // the voice's colour until one is picked
 
         vm.Workspace.Undo();
-        Assert.Equal(DrumAnchorX.Beat, effects.AnchorX.Value);
-        Assert.Equal("Snare", effects.SelectedVoice!.Name);                 // the pick survives edits
+        Assert.Equal(0, overlay.InVelocityXPercent);
+        Assert.Equal("Snare", overlay.SelectedVoice!.Name);                 // the pick survives edits
 
-        effects.OpenDrumsPageCommand.Execute(null);
+        overlay.OpenDrumsPageCommand.Execute(null);
         Assert.Equal(Wordrum.App.Shell.AppPage.Drums, vm.CurrentPage);
     }
 

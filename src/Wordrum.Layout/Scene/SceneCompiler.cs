@@ -113,23 +113,23 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
     }
 
     /// <summary>
-    /// 6. The drum hits whose voices show an effect, in time order. Each takes its voice's effect (its own or the default
-    /// for its lane) and colour (the effect's own or the voice's).
+    /// 6. The drum overlay: the hits whose voices are drawn, in time order, each with its voice's symbol (its own or its
+    /// default) and colour (the symbol's own or the voice's), and when it's gone (its lifetime is in beats).
     /// </summary>
     private static DrumTrack? BuildDrums(CompileContext c)
     {
         Drums drums = c.Song.Drums;
-        DrumDisplay display = c.Vis.Look.DrumDisplay;
-        if (!display.Visible || drums.Hits.IsDefaultOrEmpty || drums.Kit.IsDefaultOrEmpty || !c.Tempo.HasGrid)
+        DrumOverlay overlay = c.Vis.Look.DrumOverlay;
+        if (!overlay.Visible || drums.Hits.IsDefaultOrEmpty || drums.Kit.IsDefaultOrEmpty || !c.Tempo.HasGrid)
             return null;
 
-        var voices = new Dictionary<DrumVoiceId, (DrumEffect Effect, SKColor Colour)>();
+        var voices = new Dictionary<DrumVoiceId, (DrumSymbol Symbol, SKColor Colour)>();
         foreach (DrumVoice voice in drums.Kit)
         {
-            DrumEffect effect = display.EffectFor(voice, drums.Kit);
-            if (effect.Kind == DrumEffectKind.None || effect.Lifetime <= 0 || effect.Intensity <= 0 || effect.Size <= 0)
+            DrumSymbol symbol = overlay.SymbolFor(voice, drums.Kit);
+            if (symbol.Shape == DrumSymbolShape.None || symbol.LifetimeBeats <= 0 || symbol.Size <= 0)
                 continue;
-            voices[voice.Id] = (effect, ParseColour(effect.Colour ?? voice.Colour, SKColors.White));
+            voices[voice.Id] = (symbol, ParseColour(symbol.Colour ?? voice.Colour, SKColors.White));
         }
 
         var events = ImmutableArray.CreateBuilder<DrumEvent>();
@@ -138,22 +138,15 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         {
             if (!voices.TryGetValue(hit.VoiceId, out var look) || hit.Velocity <= 0)
                 continue;
-            events.Add(new DrumEvent(c.Tempo.SecondsAt(hit.At), hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Effect, look.Colour, SeedOf(hit.Id)));
-            longest = Math.Max(longest, look.Effect.Lifetime);
+            double start = c.Tempo.SecondsAt(hit.At), end = c.Tempo.SecondsAtBeat(hit.At.Beats + look.Symbol.LifetimeBeats);
+            events.Add(new DrumEvent(start, end, hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Symbol, look.Colour));
+            longest = Math.Max(longest, end - start);
         }
         if (events.Count == 0)
             return null;
         events.Sort((a, b) => a.Seconds.CompareTo(b.Seconds));
-        return new DrumTrack(events.ToImmutable(), longest);
-    }
-
-    /// <summary>A well-mixed seed from a hit's id (SplitMix64's finaliser), so neighbouring ids vary as much as any.</summary>
-    private static ulong SeedOf(DrumHitId id)
-    {
-        ulong z = (ulong)id.Value * 0x9E3779B97F4A7C15UL + 0x632BE59BD9B4E019UL;
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
-        return z ^ (z >> 31);
+        float textSize = (float)Math.Max(1, StyleResolver.Style(c.Vis.Look.Typography, null).Size * c.Height);
+        return new DrumTrack(events.ToImmutable(), longest, textSize);
     }
 
     /// <summary>

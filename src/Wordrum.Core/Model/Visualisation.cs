@@ -170,8 +170,8 @@ public sealed record VisualLook
     public Typography Typography { get; set; } = new();
     public LyricDisplay LyricDisplay { get; set; } = new();
 
-    /// <summary>How drum hits show: an effect per voice.</summary>
-    public DrumDisplay DrumDisplay { get; set; } = new();
+    /// <summary>The drum transcript drawn into the lyrics: a symbol per voice.</summary>
+    public DrumOverlay DrumOverlay { get; set; } = new();
 }
 
 /// <summary>How a syllable appears. Docs/PLAN.md §6.6; Stretch and Typewriter arrive in Phase 5.</summary>

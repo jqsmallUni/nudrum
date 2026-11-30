@@ -1,10 +1,11 @@
 using SkiaSharp;
+using Wordrum.Core.Model;
 
 namespace Wordrum.Rendering;
 
 /// <summary>
 /// What to draw. The preview shows everything; exports can leave the background out, or draw one layer only: the
-/// lyrics (text, rhyme highlights, beat lines and the beat ruler) or the drum effects.
+/// lyrics (text, rhyme highlights, beat lines and the beat ruler) or the drum overlay.
 /// </summary>
 public sealed record PaintOptions
 {
@@ -40,55 +41,56 @@ public static class FramePainter
                 canvas.DrawRect(area, paint);
             }
 
+            if (options.Lyrics)
+            {
+                if (frame.Lines.Count > 0)
+                {
+                    paint.Style = SKPaintStyle.Stroke;
+                    foreach (LineItem line in frame.Lines)
+                    {
+                        paint.Color = line.Colour;
+                        paint.StrokeWidth = line.Thickness;
+                        canvas.DrawLine(line.X, 0, line.X, frame.Height, paint);
+                    }
+                    paint.Style = SKPaintStyle.Fill;
+                }
+
+                foreach (BandItem band in frame.Bands)
+                {
+                    paint.Color = band.Colour.WithAlpha((byte)(band.Colour.Alpha * band.Alpha));
+                    canvas.DrawRect(band.Rect, paint);
+                }
+
+                foreach (GlyphItem glyph in frame.Glyphs)
+                {
+                    paint.Color = glyph.Colour.WithAlpha((byte)(glyph.Colour.Alpha * glyph.Alpha));
+                    bool transformed = glyph.Clip is not null || glyph.Scale != 1 || glyph.ScaleX != 1;
+                    if (transformed)
+                    {
+                        canvas.Save();
+                        if (glyph.Clip is { } clip)
+                            canvas.ClipRect(clip);
+                        if (glyph.Scale != 1)
+                            canvas.Scale(glyph.Scale, glyph.Scale, glyph.Pivot.X, glyph.Pivot.Y);
+                        if (glyph.ScaleX != 1)
+                            canvas.Scale(glyph.ScaleX, 1, glyph.X, glyph.Y);
+                    }
+                    canvas.DrawText(glyph.Blob, glyph.X, glyph.Y, paint);
+                    if (transformed)
+                        canvas.Restore();
+                }
+
+                foreach (BandItem overlay in frame.Overlays)
+                {
+                    paint.Color = overlay.Colour.WithAlpha((byte)(overlay.Colour.Alpha * overlay.Alpha));
+                    canvas.DrawRect(overlay.Rect, paint);
+                }
+            }
+
             if (options.Drums)
-                PaintEffects(canvas, frame.Effects, paint);
-            if (!options.Lyrics)
-                return;
+                PaintSymbols(canvas, frame.Symbols, paint);
 
-            if (frame.Lines.Count > 0)
-            {
-                paint.Style = SKPaintStyle.Stroke;
-                foreach (LineItem line in frame.Lines)
-                {
-                    paint.Color = line.Colour;
-                    paint.StrokeWidth = line.Thickness;
-                    canvas.DrawLine(line.X, 0, line.X, frame.Height, paint);
-                }
-                paint.Style = SKPaintStyle.Fill;
-            }
-
-            foreach (BandItem band in frame.Bands)
-            {
-                paint.Color = band.Colour.WithAlpha((byte)(band.Colour.Alpha * band.Alpha));
-                canvas.DrawRect(band.Rect, paint);
-            }
-
-            foreach (GlyphItem glyph in frame.Glyphs)
-            {
-                paint.Color = glyph.Colour.WithAlpha((byte)(glyph.Colour.Alpha * glyph.Alpha));
-                bool transformed = glyph.Clip is not null || glyph.Scale != 1 || glyph.ScaleX != 1;
-                if (transformed)
-                {
-                    canvas.Save();
-                    if (glyph.Clip is { } clip)
-                        canvas.ClipRect(clip);
-                    if (glyph.Scale != 1)
-                        canvas.Scale(glyph.Scale, glyph.Scale, glyph.Pivot.X, glyph.Pivot.Y);
-                    if (glyph.ScaleX != 1)
-                        canvas.Scale(glyph.ScaleX, 1, glyph.X, glyph.Y);
-                }
-                canvas.DrawText(glyph.Blob, glyph.X, glyph.Y, paint);
-                if (transformed)
-                    canvas.Restore();
-            }
-
-            foreach (BandItem overlay in frame.Overlays)
-            {
-                paint.Color = overlay.Colour.WithAlpha((byte)(overlay.Colour.Alpha * overlay.Alpha));
-                canvas.DrawRect(overlay.Rect, paint);
-            }
-
-            if (frame.Ruler is { } ruler)
+            if (options.Lyrics && frame.Ruler is { } ruler)
                 PaintRuler(canvas, ruler, paint);
         }
         finally
@@ -115,38 +117,71 @@ public static class FramePainter
         return matrix;
     }
 
-    /// <summary>Drum effects: glows as radial gradients, rings as outlines, dots filled.</summary>
-    private static void PaintEffects(SKCanvas canvas, List<EffectItem> effects, SKPaint paint)
+    /// <summary>The drum overlay: each symbol filled or outlined, inverting what's behind it where it asks to.</summary>
+    private static void PaintSymbols(SKCanvas canvas, List<SymbolItem> symbols, SKPaint paint)
     {
-        foreach (EffectItem effect in effects)
+        foreach (SymbolItem symbol in symbols)
         {
-            if (effect.Alpha <= 0.002f || effect.Radius <= 0)
+            if (symbol.Alpha <= 0.002f || symbol.Size <= 0 || symbol.Shape == DrumSymbolShape.None)
                 continue;
-            SKColor colour = effect.Colour.WithAlpha((byte)Math.Clamp(effect.Colour.Alpha * effect.Alpha, 0, 255));
-            switch (effect.Shape)
+            float half = symbol.Size / 2, x = symbol.Centre.X, y = symbol.Centre.Y;
+            paint.Color = symbol.Colour.WithAlpha((byte)Math.Clamp(symbol.Colour.Alpha * symbol.Alpha, 0, 255));
+            paint.BlendMode = symbol.Invert ? SKBlendMode.Difference : SKBlendMode.SrcOver;
+            paint.Style = symbol.Outline ? SKPaintStyle.Stroke : SKPaintStyle.Fill;
+            paint.StrokeWidth = Math.Max(1, symbol.Size * 0.11f);
+            paint.StrokeJoin = SKStrokeJoin.Miter;
+            // An outline is drawn inside the symbol's size, so outlined and filled symbols are the same size.
+            float inset = symbol.Outline ? paint.StrokeWidth / 2 : 0;
+            switch (symbol.Shape)
             {
-                case EffectShape.Glow:
-                    using (var shader = SKShader.CreateRadialGradient(effect.Centre, effect.Radius,
-                        [colour, colour.WithAlpha((byte)(colour.Alpha * 0.6f)), colour.WithAlpha(0)], [0, 0.3f, 1], SKShaderTileMode.Clamp))
+                case DrumSymbolShape.Dot:
+                    canvas.DrawCircle(x, y, half - inset, paint);
+                    break;
+                case DrumSymbolShape.Square:
+                {
+                    float side = half * 0.85f - inset; // a square looks bigger than a dot or diamond of the same height
+                    canvas.DrawRect(new SKRect(x - side, y - side, x + side, y + side), paint);
+                    break;
+                }
+                case DrumSymbolShape.Diamond:
+                {
+                    float r = half - inset * 1.41f;
+                    using var path = new SKPath();
+                    path.MoveTo(x, y - r);
+                    path.LineTo(x + r, y);
+                    path.LineTo(x, y + r);
+                    path.LineTo(x - r, y);
+                    path.Close();
+                    canvas.DrawPath(path, paint);
+                    break;
+                }
+                case DrumSymbolShape.Star:
+                {
+                    float outer = half - inset * 1.5f, inner = outer * 0.45f;
+                    using var path = new SKPath();
+                    for (int k = 0; k < 10; k++)
                     {
-                        paint.Shader = shader;
-                        canvas.DrawCircle(effect.Centre, effect.Radius, paint);
-                        paint.Shader = null;
+                        float r = k % 2 == 0 ? outer : inner, angle = -MathF.PI / 2 + k * MathF.PI / 5;
+                        float px = x + r * MathF.Cos(angle), py = y + r * MathF.Sin(angle);
+                        if (k == 0)
+                            path.MoveTo(px, py);
+                        else
+                            path.LineTo(px, py);
                     }
+                    path.Close();
+                    canvas.DrawPath(path, paint);
                     break;
-                case EffectShape.Ring:
-                    paint.Style = SKPaintStyle.Stroke;
-                    paint.StrokeWidth = effect.Stroke;
-                    paint.Color = colour;
-                    canvas.DrawCircle(effect.Centre, effect.Radius, paint);
-                    paint.Style = SKPaintStyle.Fill;
+                }
+                case DrumSymbolShape.Line:
+                {
+                    float w = Math.Max(1.5f, symbol.Size * 0.16f) / 2;
+                    canvas.DrawRect(new SKRect(x - w + inset, y - half + inset, x + w - inset, y + half - inset), paint);
                     break;
-                case EffectShape.Dot:
-                    paint.Color = colour;
-                    canvas.DrawCircle(effect.Centre, effect.Radius, paint);
-                    break;
+                }
             }
         }
+        paint.BlendMode = SKBlendMode.SrcOver;
+        paint.Style = SKPaintStyle.Fill;
     }
 
     /// <summary>The beat ruler: its rounded strip, the ticks and numbers clipped to it, and the playhead with its cap.</summary>

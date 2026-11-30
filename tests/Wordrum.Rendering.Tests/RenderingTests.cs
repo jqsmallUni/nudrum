@@ -140,7 +140,7 @@ public class FrameEvaluatorTests : IDisposable
     }
 
     [Fact]
-    public void Default_drum_points_sit_under_the_syllable_on_their_beat_and_move_with_its_row()
+    public void Drum_symbols_sit_on_their_beat_against_its_row_and_move_with_it()
     {
         CompiledScene lyrics = Compile();
         GlyphRun round = lyrics.Runs[4];                                           // "round", on row 2
@@ -150,21 +150,22 @@ public class FrameEvaluatorTests : IDisposable
             p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
             Wordrum.Core.Time.Tick at = p.Song.TempoMap.TickAt(onset);
             p = Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[0].Id, at).Apply(p);   // kick
-            return Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[2].Id, at).Apply(p); // hi-hat
+            return Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[1].Id, at).Apply(p); // snare
         });
 
-        foreach (double seconds in (double[])[onset + 0.2, onset + 1.9])
+        // Once in place (after the entrance) and later, with the display moved on: always on the syllable's beat, the
+        // kick 0.45 text sizes below its baseline and the snare 1.25 above.
+        foreach (double seconds in (double[])[onset + 0.5 * Beat, onset + 2.9 * Beat])
         {
             FrameDescription frame = FrameEvaluator.Evaluate(scene, seconds);
             GlyphItem glyph = frame.Glyphs.Single(g => g.Syllable == round.Syllable);
-            Assert.Equal(2, frame.Effects.Count);
-            Assert.All(frame.Effects, e => Assert.Equal(EffectShape.Dot, e.Shape));
-            Assert.All(frame.Effects, e => Assert.Equal(glyph.X, e.Centre.X, 2));   // on the syllable's beat
-            float[] below = [.. frame.Effects.Select(e => e.Centre.Y - glyph.Y).Order()];
-            Assert.Equal(0.03f * 1080, below[0], 2);                              // kick: first lane under the row
-            Assert.Equal((0.03f + 2 * 0.022f) * 1080, below[1], 2);               // hi-hat: two lanes further down
+            SymbolItem kick = frame.Symbols.Single(s => s.Shape == DrumSymbolShape.Square);
+            SymbolItem snare = frame.Symbols.Single(s => s.Shape == DrumSymbolShape.Diamond);
+            Assert.All([kick, snare], s => Assert.Equal(glyph.X, s.Centre.X, 2));
+            Assert.Equal(glyph.Y + 0.45f * scene.Drums!.TextSize, kick.Centre.Y, 2);
+            Assert.Equal(glyph.Y - 1.25f * scene.Drums!.TextSize, snare.Centre.Y, 2);
         }
-        Assert.Empty(FrameEvaluator.Evaluate(scene, onset + 2.01).Effects);       // gone after two seconds
+        Assert.Empty(FrameEvaluator.Evaluate(scene, onset + 4.01 * Beat).Symbols); // gone after four beats
     }
 
     [Fact]

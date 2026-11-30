@@ -168,10 +168,11 @@ public sealed record RhymeBand(int Run, RhymeGroupId Group, SKRect Rect, SKColor
 public sealed record LayoutIssue(string Message, WordId? Word = null, SectionId? Section = null);
 
 /// <summary>
-/// The drum hits to show, in time order, with each voice's effect already resolved. <see cref="LongestLifetime"/> lets
-/// a frame find the effects still running with one range lookup.
+/// The drum overlay's hits, in time order, with each voice's symbol already resolved. <see cref="LongestLifetime"/> (in
+/// seconds) lets a frame find the symbols still on screen with one range lookup. <see cref="TextSize"/> is the lyrics'
+/// base font size in canvas units, the unit symbols are sized and placed in.
 /// </summary>
-public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime)
+public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime, float TextSize)
 {
     /// <summary>Index of the first event at or after <paramref name="seconds"/>.</summary>
     public int FirstAtOrAfter(double seconds)
@@ -190,7 +191,7 @@ public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestL
 }
 
 /// <summary>
-/// One drum hit's effect: when it starts, the hit's song beat (for anchoring on the active row), its velocity, the
-/// voice's effect and colour, and a seed for its random variation (from the hit's id, so it's the same every time).
+/// One drum hit in the overlay: when it plays and when its symbol is gone (<see cref="EndSeconds"/>), the hit's song
+/// beat (where it goes across, on the row holding that beat), its velocity, and its voice's symbol and colour.
 /// </summary>
-public readonly record struct DrumEvent(double Seconds, double Beat, DrumHitId Hit, DrumVoiceId Voice, float Velocity, DrumEffect Effect, SKColor Colour, ulong Seed);
+public readonly record struct DrumEvent(double Seconds, double EndSeconds, double Beat, DrumHitId Hit, DrumVoiceId Voice, float Velocity, DrumSymbol Symbol, SKColor Colour);

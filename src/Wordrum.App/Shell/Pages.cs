@@ -16,7 +16,7 @@ public enum AppPage
     Drums,
     Lyrics,
     Placement,
-    DrumEffects,
+    DrumOverlay,
     Background,
     Export,
     Settings,
@@ -34,7 +34,7 @@ public enum VisualiseMode
 {
     Lyrics,
     Placement,
-    DrumEffects,
+    DrumOverlay,
     Background,
     Export
 }
@@ -53,13 +53,13 @@ public sealed record VisualisePage(
     ExportViewModel Export,
     VerseSelectionViewModel Selected,
     StylesViewModel Styles,
-    DrumEffectsViewModel DrumEffects)
+    DrumOverlayViewModel DrumOverlay)
 {
     public bool IsExport => Mode == VisualiseMode.Export;
     public bool IsLyrics => Mode == VisualiseMode.Lyrics;
     public bool IsPlacement => Mode == VisualiseMode.Placement;
     public bool IsBackground => Mode == VisualiseMode.Background;
-    public bool IsDrumEffects => Mode == VisualiseMode.DrumEffects;
+    public bool IsDrumOverlay => Mode == VisualiseMode.DrumOverlay;
 }
 
 public sealed class DebugPage;
