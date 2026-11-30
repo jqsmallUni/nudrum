@@ -11,6 +11,7 @@ using Wordrum.App.Shell;
 using Wordrum.App.Stages.Visualise;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Editing;
+using Wordrum.Core.Model;
 using Wordrum.Rendering;
 
 namespace Wordrum.App.Controls;
@@ -37,6 +38,18 @@ public sealed class DisplayPreview : Control
     /// <summary>The selection's note edits, for the edge handles.</summary>
     public static readonly StyledProperty<VerseSelectionViewModel?> NotesProperty =
         AvaloniaProperty.Register<DisplayPreview, VerseSelectionViewModel?>(nameof(Notes));
+
+    /// <summary>The Drum overlay inspector: in its mode, clicking a drum symbol selects it there.</summary>
+    public static readonly StyledProperty<DrumOverlayViewModel?> DrumOverlayProperty =
+        AvaloniaProperty.Register<DisplayPreview, DrumOverlayViewModel?>(nameof(DrumOverlay));
+
+    private DrumOverlayViewModel? attachedOverlay;
+
+    public DrumOverlayViewModel? DrumOverlay
+    {
+        get => GetValue(DrumOverlayProperty);
+        set => SetValue(DrumOverlayProperty, value);
+    }
 
     private static readonly SKColor SelectionColour = new(0xF5, 0xC5, 0x42);
     private static readonly SKColor HandleColour = new(0xF2, 0xB8, 0x4B);
@@ -109,6 +122,14 @@ public sealed class DisplayPreview : Control
         base.OnPropertyChanged(change);
         if (change.Property == EngineProperty && VisualRoot is not null)
             Attach(Engine);
+        if (change.Property == DrumOverlayProperty)
+        {
+            if (attachedOverlay is not null)
+                attachedOverlay.HitSelectionChanged -= OnSelectionChanged;
+            attachedOverlay = DrumOverlay;
+            if (attachedOverlay is not null)
+                attachedOverlay.HitSelectionChanged += OnSelectionChanged;
+        }
         if (change.Property == SelectionProperty)
         {
             if (attachedSelection is not null)
@@ -172,6 +193,24 @@ public sealed class DisplayPreview : Control
             e.Pointer.Capture(this);
             e.Handled = true;
             InvalidateVisual();
+            return;
+        }
+
+        if (Mode == VisualiseMode.DrumOverlay && DrumOverlay is { } overlay)
+        {
+            // The symbol under the pointer (the last drawn wins), given a little room since symbols are small.
+            DrumHitId? picked = null;
+            foreach (SymbolItem symbol in frame.Symbols)
+            {
+                float reach = Math.Max(symbol.Size / 2, 6 / Math.Max(0.05f, canvasToControl.ScaleX)) + 4;
+                if (Math.Abs(at.X - symbol.Centre.X) <= reach && Math.Abs(at.Y - symbol.Centre.Y) <= reach)
+                    picked = symbol.Hit;
+            }
+            if (picked is { } hitId)
+                overlay.SelectHit(hitId, e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control));
+            else
+                overlay.ClearHits();
+            e.Handled = true;
             return;
         }
 
@@ -328,13 +367,27 @@ public sealed class DisplayPreview : Control
             (float)(Bounds.Width - frame.Width * scale) / 2, (float)(Bounds.Height - frame.Height * scale) / 2);
 
         // Outlines around the selected syllables, drawn over the frame (editor only; never exported).
-        SKRect[] outlines = Selection is { IsEmpty: false } selection
-            ? [.. frame.Hits.Where(h => selection.Syllables.Contains(h.Syllable)).Select(h => h.Rect)]
-            : [];
+        SKRect[] outlines = Mode == VisualiseMode.DrumOverlay
+            ? DrumOutlines(frame)
+            : Selection is { IsEmpty: false } selection
+                ? [.. frame.Hits.Where(h => selection.Syllables.Contains(h.Syllable)).Select(h => h.Rect)]
+                : [];
         // Handles (editor only), and the drag's guide line and value.
         Handle[] handles = [.. Handles()];
         (float X, Handle Handle, string Label)? guide = drag is { } d && !double.IsNaN(d.Value) ? (d.X, d.Handle, d.Label) : null;
         context.Custom(new PaintOperation(new Rect(Bounds.Size), frame, outlines, handles, guide));
+    }
+
+    /// <summary>Boxes around the selected drum symbols (the outline adds its own margin).</summary>
+    private SKRect[] DrumOutlines(FrameDescription frame)
+    {
+        if (DrumOverlay is not { HasSelectedHits: true } overlay)
+            return [];
+        return [.. frame.Symbols.Where(s => overlay.SelectedHits.Contains(s.Hit)).Select(s =>
+        {
+            float half = Math.Max(2, s.Size / 2 - 4);
+            return new SKRect(s.Centre.X - half, s.Centre.Y - half, s.Centre.X + half, s.Centre.Y + half);
+        })];
     }
 
     private sealed class PaintOperation(Rect bounds, FrameDescription frame, SKRect[] outlines, Handle[] handles, (float X, Handle Handle, string Label)? guide) : ICustomDrawOperation

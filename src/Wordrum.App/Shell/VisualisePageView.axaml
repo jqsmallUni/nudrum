@@ -24,7 +24,7 @@
           </Grid>
           <!-- Draws the canvas scaled to fit, letterboxed, at the playhead's time. -->
           <controls:DisplayPreview Grid.Row="1" Engine="{Binding Display}" Selection="{Binding Selected.Selection}"
-                                   Mode="{Binding Mode}" Notes="{Binding Selected}" />
+                                   Mode="{Binding Mode}" Notes="{Binding Selected}" DrumOverlay="{Binding DrumOverlay}" />
           <TextBlock Grid.Row="1" IsVisible="{Binding !Settings.HasProject}" Classes="label"
                      HorizontalAlignment="Center" VerticalAlignment="Center"
                      Text="Create or open a project, then import a verse to see it here." />
@@ -463,6 +463,26 @@
               </Grid>
               <Button Content="Edit hits on the Drums page" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.OpenDrumsPageCommand}"
                       ToolTip.Tip="Add voices and place, move or copy their hits" />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumOverlay}">
+            <Expander.Header><TextBlock Classes="strong" Text="Selected symbols" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasProject}">
+              <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding DrumOverlay.SelectedHitsText}" />
+              <Grid ColumnDefinitions="118,*" IsEnabled="{Binding DrumOverlay.HasSelectedHits}">
+                <TextBlock Classes="label" Text="Apply to" VerticalAlignment="Center"
+                           ToolTip.Tip="The same hit means the same drum at the same place in its row (say, the snare on the row's last beat)" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DrumOverlayViewModel.MoveScopes}" SelectedItem="{Binding DrumOverlay.MoveScope}" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="4" IsEnabled="{Binding DrumOverlay.HasSelectedHits}">
+                <Button Content="◀ Move left" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.MoveLeftCommand}"
+                        ToolTip.Tip="Show on the row after, where the beat sits further left (Left arrow)" />
+                <Button Grid.Column="1" Content="Move right ▶" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.MoveRightCommand}"
+                        ToolTip.Tip="Show on the row before, where the beat sits further right (Right arrow)" />
+                <Button Grid.Column="2" Content="↺" Padding="0" Width="28" HorizontalContentAlignment="Center" Command="{Binding DrumOverlay.ResetRowsCommand}"
+                        ToolTip.Tip="Back to their default rows" />
+              </Grid>
             </StackPanel>
           </Expander>
 

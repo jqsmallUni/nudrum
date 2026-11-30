@@ -133,13 +133,14 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         }
 
         var events = ImmutableArray.CreateBuilder<DrumEvent>();
+        var moved = c.Vis.Layout.DrumRows ?? ImmutableDictionary<DrumHitId, int>.Empty;
         double longest = 0;
         foreach (DrumHit hit in drums.Hits)
         {
             if (!voices.TryGetValue(hit.VoiceId, out var look) || hit.Velocity <= 0)
                 continue;
             double start = c.Tempo.SecondsAt(hit.At), end = c.Tempo.SecondsAtBeat(hit.At.Beats + look.Symbol.LifetimeBeats);
-            events.Add(new DrumEvent(start, end, hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Symbol, look.Colour));
+            events.Add(new DrumEvent(start, end, hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Symbol, look.Colour, moved.GetValueOrDefault(hit.Id)));
             longest = Math.Max(longest, end - start);
         }
         if (events.Count == 0)
@@ -514,6 +515,6 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         public List<int> Bands { get; } = [];
 
         public CompiledRow Build() => new(
-            row.Index, row.Section, row.IndexInSection, baselineY, row.ActiveFrom, row.HiddenFrom, [.. Runs], [.. Bands], row.StartBeat, row.StartX);
+            row.Index, row.Section, row.IndexInSection, baselineY, row.ActiveFrom, row.HiddenFrom, [.. Runs], [.. Bands], row.StartBeat, row.StartX, row.Width);
     }
 }

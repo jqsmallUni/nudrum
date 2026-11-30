@@ -54,7 +54,7 @@ public sealed class FrameDescription
 /// star's point to point). An outline is drawn instead of a fill when <see cref="Outline"/> is set, and with
 /// <see cref="Invert"/> it's a difference blend, inverting what's behind it.
 /// </summary>
-public readonly record struct SymbolItem(DrumSymbolShape Shape, SKPoint Centre, float Size, bool Outline, SKColor Colour, float Alpha, bool Invert);
+public readonly record struct SymbolItem(DrumSymbolShape Shape, SKPoint Centre, float Size, bool Outline, SKColor Colour, float Alpha, bool Invert, DrumHitId Hit = default);
 
 /// <summary>A vertical line from the top of the canvas to the bottom.</summary>
 public readonly record struct LineItem(float X, SKColor Colour, float Thickness);

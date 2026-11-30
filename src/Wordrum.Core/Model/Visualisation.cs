@@ -21,6 +21,13 @@ public sealed record VisualLayout
 
     /// <summary>Only words the user pinned to a row. Everything else is laid out automatically on each compile.</summary>
     public ImmutableDictionary<WordId, WordRow> WordRows { get; set; } = ImmutableDictionary<WordId, WordRow>.Empty;
+
+    /// <summary>
+    /// Drum hits the user moved to another row of the overlay: how many rows later (positive) or earlier (negative)
+    /// than the row it's drawn on by default. An earlier row shows the same beat further right. Only moved hits are
+    /// listed.
+    /// </summary>
+    public ImmutableDictionary<DrumHitId, int> DrumRows { get; set; } = ImmutableDictionary<DrumHitId, int>.Empty;
 }
 
 /// <summary>The design size. Exports can render it at any scale.</summary>

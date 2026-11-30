@@ -137,6 +137,10 @@ public partial class MainView : UserControl, IWorkspaceUi
                 viewModel.Workspace.Transport.TogglePlay();
                 e.Handled = true;
                 break;
+            // On the Drum overlay page, Left and Right move the selected drum symbols to the row after or before.
+            case Key.Left or Key.Right when viewModel.CurrentPage == AppPage.DrumOverlay && viewModel.DrumOverlay.HasSelectedHits && !IsInList():
+                e.Handled = viewModel.DrumOverlay.MoveRows(e.Key == Key.Right ? -1 : +1);
+                break;
             // On the display pages, the arrow keys move the selected words up or down a row (like the Up/Down buttons).
             case Key.Up or Key.Down when viewModel.CurrentPageViewModel is VisualisePage && !IsInList():
                 e.Handled = viewModel.Selected.MoveByKey(e.Key == Key.Up ? -1 : +1);

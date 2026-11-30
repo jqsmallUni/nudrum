@@ -424,4 +424,39 @@ public class DisplayTests
     {
         Assert.Equal(TransitionKind.Typewriter, new LyricDisplay().Transition);
     }
+
+    [Fact]
+    public async Task Drum_symbols_picked_on_the_display_move_alone_or_with_the_same_hit_in_other_rows()
+    {
+        var (vm, _) = await OpenVerseAsync();
+        vm.Drums.AddDefaultKitCommand.Execute(null);
+        DrumVoiceId snare = vm.Drums.Voices[1].Id, kick = vm.Drums.Voices[0].Id;
+        // The verse's two rows hold beats 0–3 and 4–7: a snare on each row's last beat, a kick there too, and a snare on a 2.
+        foreach ((DrumVoiceId voice, int beat) in new[] { (snare, 3), (snare, 7), (kick, 7), (snare, 1) })
+            vm.Workspace.Execute(DrumCommands.AddHit(voice, Tick.FromBeats(beat)));
+        await vm.Display.Idle;
+        DrumHitId Hit(DrumVoiceId voice, int beat) => vm.Workspace.Project!.Song.Drums.Hits.Single(h => h.VoiceId == voice && h.At == Tick.FromBeats(beat)).Id;
+        var overlay = vm.DrumOverlay;
+
+        overlay.SelectHit(Hit(snare, 3), extend: false);
+        Assert.Equal("Snare", overlay.SelectedVoice!.Name);                   // picking a symbol picks its voice
+        Assert.Equal([Hit(snare, 3)], overlay.HitsToMove());
+        overlay.MoveScope = Wordrum.App.Stages.Visualise.DrumOverlayViewModel.MoveScopes[1];   // all rows
+        Assert.Equal(new[] { Hit(snare, 3), Hit(snare, 7) }.ToHashSet(), overlay.HitsToMove().ToHashSet());
+
+        overlay.SelectHit(Hit(snare, 7), extend: false);
+        overlay.MoveScope = Wordrum.App.Stages.Visualise.DrumOverlayViewModel.MoveScopes[2];   // this and later rows
+        Assert.Equal([Hit(snare, 7)], overlay.HitsToMove());
+
+        overlay.MoveScope = Wordrum.App.Stages.Visualise.DrumOverlayViewModel.MoveScopes[1];
+        Assert.True(overlay.MoveRows(-1));                                      // as the Right arrow does
+        Assert.Equal(-1, vm.Workspace.Project!.Visualisation.Layout.DrumRows[Hit(snare, 3)]);
+        Assert.Equal(-1, vm.Workspace.Project!.Visualisation.Layout.DrumRows[Hit(snare, 7)]);
+        Assert.Equal(2, vm.Workspace.Project!.Visualisation.Layout.DrumRows.Count);
+
+        overlay.ResetRowsCommand.Execute(null);
+        Assert.Empty(vm.Workspace.Project!.Visualisation.Layout.DrumRows);
+        overlay.ClearHits();
+        Assert.False(overlay.MoveRows(-1));
+    }
 }

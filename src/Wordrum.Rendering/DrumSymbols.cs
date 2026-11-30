@@ -7,7 +7,7 @@ namespace Wordrum.Rendering;
 
 /// <summary>
 /// The drum overlay for one frame (Docs/PLAN.md §6.6): each hit whose symbol is still on screen adds it. A symbol sits
-/// at its hit's beat on the row of words that holds that beat, at its voice's height against the words (measured in
+/// at its hit's beat on the row of words that holds that beat (or a row the user moved it to), at its voice's height against the words (measured in
 /// text sizes), and moves with the row as the display scrolls. It arrives as its hit plays (fading in, moving into place along its in velocity and
 /// swelling briefly), holds, then fades out over the last quarter of its lifetime.
 /// </summary>
@@ -62,7 +62,7 @@ public static class DrumSymbols
         float pop = 1 + (float)(Math.Max(0, symbol.Pop) * Math.Max(0, 1 - ageSeconds / PopSeconds));
         float size = (float)symbol.Size * em * pop;
         if (alpha > 0.002f && size > 0)
-            frame.Symbols.Add(new SymbolItem(symbol.Shape, centre, size, symbol.Outline, hit.Colour, alpha, symbol.Invert));
+            frame.Symbols.Add(new SymbolItem(symbol.Shape, centre, size, symbol.Outline, hit.Colour, alpha, symbol.Invert, hit.Hit));
     }
 
     /// <summary>
@@ -82,32 +82,35 @@ public static class DrumSymbols
         return new SKPoint((float)(across * bw), (float)(scene.Camera.RowPosition * scene.Height) + below);
     }
 
+    /// <summary>The row a hit's symbol is drawn on: its default row, moved by the user's <see cref="DrumEvent.RowShift"/>.</summary>
+    private static CompiledRow? RowOf(CompiledScene scene, DrumEvent hit) =>
+        DefaultRow(scene, hit) is int row ? scene.Rows[Math.Clamp(row + hit.RowShift, 0, scene.Rows.Length - 1)] : null;
+
     /// <summary>
-    /// The row a hit belongs to: the one whose beats include the hit's beat, so its symbol lines up with the words sung
-    /// on that beat. When that row is more than a row away from the active one (drums with no lyrics nearby, such as
-    /// an intro), the active row instead. Null when there are no rows.
+    /// The row a hit's symbol goes on unless the user moves it, or null when there are no rows. Of the rows that hold
+    /// its beat (with rows that overlap, a beat is at the end of one row and the start of the next), the one being sung
+    /// when the hit plays, so the symbol sits with the words around it; else the one nearest it. When no row holds the
+    /// beat (an intro with no lyrics), the row being sung.
     /// </summary>
-    private static CompiledRow? RowOf(CompiledScene scene, DrumEvent hit)
+    public static int? DefaultRow(CompiledScene scene, DrumEvent hit)
     {
         if (scene.Rows.IsDefaultOrEmpty)
             return null;
         int fallback = (int)Math.Round(scene.Camera.ActiveRowAt(hit.Seconds));
         int active = Math.Clamp(scene.RulerRowAt(hit.Seconds, fallback), 0, scene.Rows.Length - 1);
-
-        int lo = 0, hi = scene.Rows.Length - 1, found = -1;
-        while (lo <= hi)
+        int best = -1;
+        for (int r = 0; r < scene.Rows.Length; r++)
         {
-            int mid = (lo + hi) / 2;
-            if (scene.Rows[mid].StartBeat <= hit.Beat + 1e-9)
-            {
-                found = mid;
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid - 1;
-            }
+            if (scene.Rows[r].Holds(hit.Beat) && (best < 0 || Math.Abs(r - active) < Math.Abs(best - active)))
+                best = r;
         }
-        return scene.Rows[found >= 0 && Math.Abs(found - active) <= 1 ? found : active];
+        return best >= 0 && Math.Abs(best - active) <= 1 ? best : active;
     }
+
+    /// <summary>
+    /// Where a hit sits by default: its row and how many beats into that row. Hits of one voice with the same place in
+    /// their rows are the "same" hit from row to row, for moving them all at once.
+    /// </summary>
+    public static (int Row, double BeatInRow)? DefaultPlace(CompiledScene scene, DrumEvent hit) =>
+        DefaultRow(scene, hit) is int row ? (row, hit.Beat - scene.Rows[row].StartBeat) : null;
 }

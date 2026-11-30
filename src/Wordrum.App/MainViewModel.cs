@@ -34,7 +34,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Styles = new StylesViewModel(Workspace);
         Syllables = new SyllablesViewModel(Workspace, platform.SharedWordList, BeatGrid);
         Drums = new Wordrum.App.Stages.Drums.DrumsViewModel(Workspace, BeatGrid);
-        DrumOverlay = new DrumOverlayViewModel(Workspace, () => CurrentPage = AppPage.Drums);
+        DrumOverlay = new DrumOverlayViewModel(Workspace, Display, () => CurrentPage = AppPage.Drums);
         // On the Syllables page, pressing play starts from the first selected note.
         Workspace.Transport.PlayFrom = () => CurrentPage == AppPage.Syllables ? Syllables.SelectionStartSeconds : null;
         pages = new()

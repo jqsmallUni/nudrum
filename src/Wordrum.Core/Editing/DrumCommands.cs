@@ -104,6 +104,33 @@ public static class DrumCommands
             return WithOverlay(project, o => o with { Symbols = symbols });
         });
 
+    /// <summary>
+    /// Moves hits' overlay symbols <paramref name="rows"/> rows later (positive) or earlier (negative) than where they
+    /// are now. Since each row starts left of where the last ended, an earlier row shows the beat further right.
+    /// </summary>
+    public static IEditCommand MoveHitRows(IReadOnlyCollection<DrumHitId> ids, int rows) => new EditCommand(
+        rows < 0 ? "Move drum symbols right" : "Move drum symbols left",
+        ChangeScope.Layout,
+        project =>
+        {
+            if (rows == 0 || ids.Count == 0)
+                return project;
+            var existing = Hits(project).Select(h => h.Id).ToHashSet();
+            ImmutableDictionary<DrumHitId, int> moved = DrumRows(project);
+            foreach (DrumHitId id in ids.Where(existing.Contains))
+            {
+                int next = moved.GetValueOrDefault(id) + rows;
+                moved = next == 0 ? moved.Remove(id) : moved.SetItem(id, next);
+            }
+            return WithDrumRows(project, moved);
+        });
+
+    /// <summary>Puts hits' overlay symbols back on their default rows.</summary>
+    public static IEditCommand ResetHitRows(IReadOnlyCollection<DrumHitId> ids) => new EditCommand(
+        "Reset drum symbol rows",
+        ChangeScope.Layout,
+        project => WithDrumRows(project, DrumRows(project).RemoveRange(ids)));
+
     /// <summary>Shows or hides the drum overlay.</summary>
     public static IEditCommand SetOverlayVisible(bool visible) => new EditCommand(
         visible ? "Show drum overlay" : "Hide drum overlay",
@@ -289,6 +316,14 @@ public static class DrumCommands
 
     private static Project WithHits(Project project, ImmutableArray<DrumHit> hits) =>
         WithDrums(project, d => d with { Hits = [.. hits.OrderBy(h => h.At).ThenBy(h => h.VoiceId.Value)] });
+
+    private static ImmutableDictionary<DrumHitId, int> DrumRows(Project project) =>
+        project.Visualisation.Layout.DrumRows ?? ImmutableDictionary<DrumHitId, int>.Empty;
+
+    private static Project WithDrumRows(Project project, ImmutableDictionary<DrumHitId, int> rows) =>
+        rows.Count == DrumRows(project).Count && rows.All(r => DrumRows(project).TryGetValue(r.Key, out int v) && v == r.Value)
+            ? project
+            : project with { Visualisation = project.Visualisation with { Layout = project.Visualisation.Layout with { DrumRows = rows } } };
 
     private static Project WithOverlay(Project project, Func<DrumOverlay, DrumOverlay> change)
     {

@@ -362,4 +362,23 @@ public class FrameEvaluatorTests : IDisposable
     }
 
     public void Dispose() => compiler.Dispose();
+
+    [Fact]
+    public void A_drum_symbol_moved_a_row_earlier_shows_its_beat_further_right_on_that_row()
+    {
+        Wordrum.Core.Time.Tick at = Wordrum.Core.Time.Tick.FromBeats(4);         // row 1's first beat
+        Project With(Project p, int rows)
+        {
+            p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
+            p = Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[1].Id, at).Apply(p);
+            return Wordrum.Core.Editing.DrumCommands.MoveHitRows([p.Song.Drums.Hits[0].Id], rows).Apply(p);
+        }
+        CompiledScene left = Compile(p => With(p, 0)), right = Compile(p => With(p, -1));
+        double seconds = left.TempoMap.SecondsAt(at) + Beat;
+
+        SymbolItem start = FrameEvaluator.Evaluate(left, seconds).Symbols.Single();
+        SymbolItem end = FrameEvaluator.Evaluate(right, seconds).Symbols.Single();
+        Assert.Equal(start.Centre.X + 4 * 240, end.Centre.X, 2);                // the end of the row before: 4 beats right
+        Assert.Equal(start.Centre.Y - right.RowSpacing, end.Centre.Y, 2);       // and a row up
+    }
 }

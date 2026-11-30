@@ -116,4 +116,21 @@ public class DrumCommandsTests
         Assert.False(DrumCommands.ResetSymbol(kick).Apply(p).Visualisation.Look.DrumOverlay.Symbols.ContainsKey(kick));
         Assert.False(DrumCommands.RemoveVoice(kick).Apply(p).Visualisation.Look.DrumOverlay.Symbols.ContainsKey(kick));
     }
+
+    [Fact]
+    public void Moving_hit_rows_adds_up_and_moving_back_or_resetting_clears_it()
+    {
+        Project p = WithKit();
+        DrumVoiceId snare = Voice(p, DrumKind.Snare);
+        p = DrumCommands.AddHit(snare, Tick.FromBeats(3)).Apply(p);
+        DrumHitId hit = p.Song.Drums.Hits[0].Id;
+
+        p = DrumCommands.MoveHitRows([hit, new DrumHitId(999)], -1).Apply(p);   // a hit that doesn't exist is skipped
+        p = DrumCommands.MoveHitRows([hit], -1).Apply(p);
+        Assert.Equal(-2, p.Visualisation.Layout.DrumRows[hit]);
+        Assert.Single(p.Visualisation.Layout.DrumRows);
+
+        Assert.Empty(DrumCommands.MoveHitRows([hit], 2).Apply(p).Visualisation.Layout.DrumRows);
+        Assert.Empty(DrumCommands.ResetHitRows([hit]).Apply(p).Visualisation.Layout.DrumRows);
+    }
 }
