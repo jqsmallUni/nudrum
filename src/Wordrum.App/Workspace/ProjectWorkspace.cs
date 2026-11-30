@@ -226,8 +226,18 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     /// <summary>Whether this platform can time syllables against the vocal (forced alignment on desktop).</summary>
     public IVocalAligner? VocalAligner => platform.VocalAligner;
 
-    /// <summary>How far before the verse's first beat alignment looks for its first syllable (pickups), in beats.</summary>
-    public const double AlignLeadBeats = 0.25;
+    /// <summary>
+    /// How far before the verse's first beat alignment looks (for pickups), in beats, when the lyrics have lines before
+    /// the verse: those lines are offered as context, so vocals just before the verse (the end of a hook) go on them.
+    /// </summary>
+    public const double AlignLeadBeatsWithContext = 2;
+
+    /// <summary>
+    /// The same when the verse starts the lyrics: with nothing to put earlier vocals on, a short lead-in keeps them out
+    /// of the window. On 27 of the user's verses, ¼ beat here (2 beats with context) cut verses whose first syllables
+    /// came out over 300 ms early from 8 to 5; 6 beats everywhere made it 13.
+    /// </summary>
+    public const double AlignLeadBeatsWithoutContext = 0.25;
 
     /// <summary>
     /// Times the syllables of the verse at the playhead (or the first verse) against the vocal stem, or the mix when
@@ -256,47 +266,39 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
             Status = "Mark the verse on the Beat map first: alignment times the syllables of one verse.";
             return;
         }
-        IReadOnlyList<Syllable> syllables = RhythmCommands.SyllablesIn(project, verse.Start, verse.End);
-        if (syllables.Count == 0)
+        if (VerseAlignmentPlan.Build(project, verse) is not { } plan)
         {
-            Status = $"{verse.Name} has no syllables in its rhythm yet.";
+            Status = $"Every syllable of the lyrics is already in an earlier verse, so {verse.Name} has none to align.";
             return;
-        }
-
-        // Words in sung order, each as the syllables of it that are in the verse.
-        var wordOf = new Dictionary<SyllableId, WordId>();
-        foreach (Word word in project.Song.Lyrics.AllWords())
-            foreach (Syllable syllable in word.Syllables)
-                wordOf[syllable.Id] = word.Id;
-        var words = new List<List<string>>();
-        WordId? current = null;
-        foreach (Syllable syllable in syllables)
-        {
-            WordId id = wordOf[syllable.Id];
-            if (current != id)
-                words.Add([]);
-            words[^1].Add(syllable.Text);
-            current = id;
         }
 
         LoadedStem? vocals = Stem(StemKind.Vocals);
         DecodedAudio audio = vocals?.Audio ?? mix;
         double offset = vocals?.OffsetSeconds ?? 0; // the stem's sound at t + offset is the mix's at t
         double beat = map.Sections.IsDefaultOrEmpty ? 0.5 : map.Sections[Math.Max(0, map.SectionIndexAtBeat(verse.Start.Beats))].BeatSeconds;
-        double from = map.SecondsAt(verse.Start) - AlignLeadBeats * beat, to = map.SecondsAt(verse.End) + 0.5 * beat;
+        double lead = plan.VerseFirstLine > 0 ? AlignLeadBeatsWithContext : AlignLeadBeatsWithoutContext;
+        double from = map.SecondsAt(verse.Start) - lead * beat, to = map.SecondsAt(verse.End) + 0.5 * beat;
         string name = verse.Name.Length > 0 ? verse.Name : "the verse";
 
-        await RunBusyAsync($"Aligning {name} ({syllables.Count} syllables) to the {(vocals is null ? "mix" : "vocal stem")}… (the first time downloads the speech model)", async () =>
+        string what = plan.IsFresh ? "finding which lines it sings" : $"{plan.LineSyllables.Skip(plan.VerseFirstLine).Sum(l => l.Count)} syllables";
+        await RunBusyAsync($"Aligning {name} to the {(vocals is null ? "mix" : "vocal stem")}, {what}… (the first time downloads the speech model)", async () =>
         {
-            IReadOnlyList<double?> times = await aligner.AlignAsync(audio, from + offset, to + offset, words);
-            double?[] mixTimes = [.. times.Select(t => t - offset)];
-            int found = mixTimes.Count(t => t is not null);
+            VocalAlignment found = await aligner.AlignAsync(audio, from + offset, to + offset, plan.Lines, plan.FirstLines, plan.LastLines);
+            var (ids, starts) = plan.VerseTimes(found.FirstLine, found.LastLine, found.Starts);
+            double?[] mixTimes = [.. starts.Select(t => t - offset)];
+            int missing = mixTimes.Count(t => t is null);
+            int before = RhythmCommands.SyllablesIn(project, verse.Start, verse.End).Count;
             Execute(RhythmCommands.AlignVerse(verse.Start, verse.End, mixTimes, $"Align {name} to the vocal"));
-            Status = $"Aligned {syllables.Count} syllables of {name} to the {(vocals is null ? "mix" : "vocal stem")}"
-                + (found < syllables.Count ? $" ({syllables.Count - found} had no match and were spread between their neighbours)" : "")
-                + ". Undo puts the rhythm back." + (vocals is null ? " A vocal stem (Project page, Stems) aligns far better than the mix." : "");
+            string lines = plan.IsFresh ? $" It sings {found.LastLine - plan.VerseFirstLine + 1} lines, ending \"{LineText(plan.Lines[found.LastLine])}\"." : "";
+            string moved = ids.Count == before ? "" : $" It now holds {ids.Count} syllables instead of {before}, so later verses' syllables moved along.";
+            Status = $"Aligned {ids.Count} syllables of {name} to the {(vocals is null ? "mix" : "vocal stem")}."
+                + lines + moved
+                + (missing > 0 ? $" {missing} had no match and were spread between their neighbours." : "")
+                + " Undo puts the rhythm back." + (vocals is null ? " A vocal stem (Project page, Stems) aligns far better than the mix." : "");
         });
     }
+
+    private static string LineText(IReadOnlyList<IReadOnlyList<string>> line) => string.Join(' ', line.Select(w => string.Concat(w)));
 
     /// <summary>
     /// When on (the default), Separate with Demucs separates only the verses (each with <see cref="VersePaddingSeconds"/>

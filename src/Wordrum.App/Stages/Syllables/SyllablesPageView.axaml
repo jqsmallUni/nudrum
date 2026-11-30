@@ -35,7 +35,7 @@
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="4,0,0,6"
                         IsVisible="{Binding Workspace.VocalAligner, Converter={x:Static ObjectConverters.IsNotNull}}">
               <Button Content="Align to vocal" Command="{Binding Workspace.AlignVerseCommand}" Padding="10,3"
-                      ToolTip.Tip="Times the syllables of the verse at the playhead against the vocal stem (or the mix) and rewrites the verse's rhythm: each note on the nearest sixteenth or triplet, with its timing (slide) set to where it's sung. Pick the verse with the buttons below first. Undo puts the rhythm back." />
+                      ToolTip.Tip="Times the verse at the playhead against the vocal stem (or the mix) and rewrites its rhythm: each note on the nearest sixteenth or triplet, with its timing (slide) set to where it's sung. A verse still on its starting rhythm (a note per bar) also finds which lyrics lines it sings and takes them; a verse with a written rhythm keeps its syllables. Pick the verse with the buttons below first. Undo puts the rhythm back." />
             </StackPanel>
             <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Verses}" Margin="4,0,0,6">
               <ItemsControl.ItemsPanel>

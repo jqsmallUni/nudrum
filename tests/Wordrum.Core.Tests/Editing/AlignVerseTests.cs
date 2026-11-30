@@ -76,10 +76,21 @@ public class AlignVerseTests
     }
 
     [Fact]
-    public void A_count_that_does_not_match_changes_nothing()
+    public void More_times_than_syllables_make_the_verse_take_more_and_later_verses_move_along()
     {
         Project project = Song("a b c d e f g");
 
-        Assert.Same(project, RhythmCommands.AlignVerse(Tick.Zero, Tick.FromBeats(8), [0.5, 1.0]).Apply(project));
+        Project aligned = RhythmCommands.AlignVerse(Tick.Zero, Tick.FromBeats(8), [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]).Apply(project);
+
+        Assert.Equal(["a", "b", "c", "d", "e", "f"], RhythmCommands.SyllablesIn(aligned, Tick.Zero, Tick.FromBeats(8)).Select(s => s.Text));
+        Assert.Equal(["g"], RhythmCommands.SyllablesIn(aligned, Tick.FromBeats(8), Tick.FromBeats(16)).Select(s => s.Text));
+    }
+
+    [Fact]
+    public void No_times_change_nothing()
+    {
+        Project project = Song("a b c d e f g");
+
+        Assert.Same(project, RhythmCommands.AlignVerse(Tick.Zero, Tick.FromBeats(8), []).Apply(project));
     }
 }

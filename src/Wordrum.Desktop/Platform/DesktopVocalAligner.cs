@@ -27,8 +27,9 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
         ? "Syllable alignment runs in the Python environment Demucs is installed in. Install Demucs first (Project page, Stems)."
         : File.Exists(Script) ? $"Aligner: {python}" : $"The alignment script is missing: {Script}";
 
-    public async Task<IReadOnlyList<double?>> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds,
-        IReadOnlyList<IReadOnlyList<string>> words, CancellationToken cancellationToken = default)
+    public async Task<VocalAlignment> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds,
+        IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines, IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines,
+        CancellationToken cancellationToken = default)
     {
         string exe = python ?? throw new InvalidOperationException(Status);
         string folder = Path.Combine(Path.GetTempPath(), "wordrum-align-" + Guid.NewGuid().ToString("N"));
@@ -41,7 +42,7 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
             await using (FileStream file = File.Create(wav))
                 WavWriter.Write(file, vocal, from, to - from);
 
-            string request = JsonSerializer.Serialize(new Request(wav, 0, to - from, words), RequestContext.Default.Request);
+            string request = JsonSerializer.Serialize(new Request(wav, 0, to - from, lines, firstLines, lastLines), RequestContext.Default.Request);
             var start = new ProcessStartInfo(exe)
             {
                 UseShellExecute = false,
@@ -78,12 +79,15 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
         }
     }
 
-    /// <summary>The script's start times, shifted back to the vocal's time.</summary>
-    internal static IReadOnlyList<double?> Parse(string json, double offsetSeconds)
+    /// <summary>The script's answer, with its start times shifted back to the vocal's time.</summary>
+    internal static VocalAlignment Parse(string json, double offsetSeconds)
     {
         using JsonDocument document = JsonDocument.Parse(json);
-        return [.. document.RootElement.GetProperty("starts").EnumerateArray()
-            .Select(e => e.ValueKind == JsonValueKind.Number ? e.GetDouble() + offsetSeconds : (double?)null)];
+        JsonElement root = document.RootElement;
+        return new VocalAlignment(
+            root.GetProperty("first").GetInt32(),
+            root.GetProperty("last").GetInt32(),
+            [.. root.GetProperty("starts").EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Number ? e.GetDouble() + offsetSeconds : (double?)null)]);
     }
 
     /// <summary>The Python that runs Demucs: the one named in a <c>python -m demucs</c> command, or the one beside a venv's <c>demucs.exe</c>.</summary>
@@ -97,7 +101,8 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
         return File.Exists(beside) ? beside : null;
     }
 
-    internal sealed record Request(string audio, double from, double to, IReadOnlyList<IReadOnlyList<string>> words);
+    internal sealed record Request(string audio, double from, double to, IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines,
+        IReadOnlyList<int> first, IReadOnlyList<int> last);
 }
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(DesktopVocalAligner.Request))]

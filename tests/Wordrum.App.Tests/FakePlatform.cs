@@ -216,18 +216,25 @@ internal sealed class FakeSeparator : IStemSeparator
     public Task<bool> LocateAsync(IStorageProvider storageProvider) => Task.FromResult(false);
 }
 
-/// <summary>Returns the times a test sets (in the vocal's time), and records what it was asked.</summary>
+/// <summary>
+/// Answers with the times a test sets (in the vocal's time) for the verse's own first line through the last line
+/// <see cref="ChooseLast"/> picks (the first candidate by default), and records what it was asked.
+/// </summary>
 internal sealed class FakeVocalAligner(params double?[] times) : IVocalAligner
 {
     public bool IsAvailable => true;
 
     public string Status => "Fake aligner";
 
-    public (double From, double To, IReadOnlyList<IReadOnlyList<string>> Words)? Last { get; private set; }
+    public Func<IReadOnlyList<int>, int>? ChooseLast { get; set; }
 
-    public Task<IReadOnlyList<double?>> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds, IReadOnlyList<IReadOnlyList<string>> words, CancellationToken cancellationToken = default)
+    public (double From, double To, IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> Lines, IReadOnlyList<int> First, IReadOnlyList<int> Last)? Last { get; private set; }
+
+    public Task<VocalAlignment> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds,
+        IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines, IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines,
+        CancellationToken cancellationToken = default)
     {
-        Last = (fromSeconds, toSeconds, words);
-        return Task.FromResult<IReadOnlyList<double?>>(times);
+        Last = (fromSeconds, toSeconds, lines, firstLines, lastLines);
+        return Task.FromResult(new VocalAlignment(firstLines[^1], ChooseLast?.Invoke(lastLines) ?? lastLines[0], times));
     }
 }

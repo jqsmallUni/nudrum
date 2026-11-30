@@ -255,16 +255,17 @@ public static class RhythmCommands
 
     /// <summary>
     /// Rewrites the notes of [<paramref name="from"/>, <paramref name="to"/>) from the times the syllables there are
-    /// sung (Docs/PLAN.md §7: syllable alignment), one time per syllable in <see cref="SyllablesIn"/>, null where none
+    /// sung (Docs/PLAN.md §7: syllable alignment), one time per syllable from the verse's first, null where none
     /// was found (spread evenly between its neighbours). Each syllable's note starts on the nearest sixteenth or
     /// sixteenth triplet and its slide holds the rest, so it's sung exactly at the found time. A note lasts until the
-    /// next one starts, at most a beat; longer gaps become rests. The verse keeps its number of sung notes, so the
-    /// syllables of later verses stay where they are. Nothing happens when the count doesn't match.
+    /// next one starts, at most a beat; longer gaps become rests. The verse gets one sung note per time: with as many
+    /// times as it has syllables now, later verses' syllables stay where they are; with more or fewer, the verse takes
+    /// that many syllables and the ones after it move along (for verses whose rhythm isn't written yet).
     /// </summary>
     public static IEditCommand AlignVerse(Tick from, Tick to, IReadOnlyList<double?> sungSeconds, string name = "Align to vocal") => Edit(name, (rhythm, project) =>
     {
-        int count = rhythm.Count(n => !n.IsRest && n.Start >= from && n.Start < to);
-        if (count == 0 || count != sungSeconds.Count || to <= from)
+        int count = sungSeconds.Count;
+        if (count == 0 || to <= from || (to - from).Value < count * MinimumLength.Value)
             return rhythm;
         TempoMap map = project.Song.TempoMap;
         double[] seconds = FillGaps(sungSeconds, map.SecondsAt(from), map.SecondsAt(to));

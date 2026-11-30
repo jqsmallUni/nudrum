@@ -62,9 +62,10 @@ public class DesktopVocalAlignerTests
     [Fact]
     public void Script_times_are_shifted_back_to_the_vocal_and_gaps_stay_empty()
     {
-        IReadOnlyList<double?> times = DesktopVocalAligner.Parse("""{"starts": [0.5, null, 1.25], "ends": [0.6, null, 1.4]}""", offsetSeconds: 10);
+        var result = DesktopVocalAligner.Parse("""{"first": 1, "last": 3, "starts": [0.5, null, 1.25], "ends": [0.6, null, 1.4], "score": -12.5}""", offsetSeconds: 10);
 
-        Assert.Equal([10.5, null, 11.25], times);
+        Assert.Equal((1, 3), (result.FirstLine, result.LastLine));
+        Assert.Equal([10.5, null, 11.25], result.Starts);
     }
 
     [Fact]
