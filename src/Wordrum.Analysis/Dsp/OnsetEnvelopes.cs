@@ -59,6 +59,43 @@ public sealed class OnsetEnvelopes
     public static OnsetEnvelopes FromBands(double frameRate, float[] full, float[] low, float[] mid, float[] high) =>
         new(frameRate, [full, low, mid, high]);
 
+    /// <summary>The cache key of the envelopes of the audio with this content hash, or null when it has none.</summary>
+    public static CacheKey? CacheKeyFor(string? contentHash, DecodedAudio audio) =>
+        CacheKey.InputsOf(contentHash) is { } inputs
+            ? new CacheKey("onsets", inputs,
+                CacheKey.HashOf(FormattableString.Invariant($"{audio.SampleRate}|{audio.Channels}|{audio.FrameCount}|{HopSeconds}|{LowBandTopHz}|{MidBandTopHz}|{HighBandBottomHz}")),
+                AlgorithmVersion)
+            : null;
+
+    /// <summary>The envelopes as a cache entry (<see cref="Wordrum.Core.Persistence.CacheBlob"/>).</summary>
+    public byte[] ToCacheBlob() => Wordrum.Core.Persistence.CacheBlob.Write([FrameRate], bands);
+
+    /// <summary>Envelopes read back from <see cref="ToCacheBlob"/>, or null when the entry isn't one.</summary>
+    public static OnsetEnvelopes? FromCacheBlob(ReadOnlySpan<byte> bytes) =>
+        Wordrum.Core.Persistence.CacheBlob.Read(bytes) is ({ Length: 1 } scalars, { Length: 4 } arrays) && arrays.All(a => a.Length == arrays[0].Length)
+            ? new OnsetEnvelopes(scalars[0], arrays)
+            : null;
+
+    /// <summary>
+    /// The envelopes from the cache when they're there, otherwise computed (and then cached). With no cache or no
+    /// content hash, just computed.
+    /// </summary>
+    public static async ValueTask<OnsetEnvelopes> GetAsync(DecodedAudio audio, ICacheStore? cache, string? contentHash,
+        IWorkContext? work = null, double progressFrom = 0, double progressTo = 1)
+    {
+        CacheKey? key = cache is null ? null : CacheKeyFor(contentHash, audio);
+        CancellationToken token = work?.CancellationToken ?? default;
+        if (key is { } hit && await cache!.TryReadAsync(hit, token) is { } bytes && FromCacheBlob(bytes) is { } cached)
+        {
+            work?.ReportProgress(progressTo);
+            return cached;
+        }
+        OnsetEnvelopes envelopes = await ComputeAsync(audio, work, progressFrom, progressTo);
+        if (key is { } miss)
+            await cache!.WriteAsync(miss, envelopes.ToCacheBlob(), token);
+        return envelopes;
+    }
+
     public static async ValueTask<OnsetEnvelopes> ComputeAsync(DecodedAudio audio, IWorkContext? work = null, double progressFrom = 0, double progressTo = 1)
     {
         int rate = audio.SampleRate;

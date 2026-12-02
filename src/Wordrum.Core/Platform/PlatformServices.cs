@@ -31,6 +31,9 @@ public interface IProjectStorage
 
     /// <summary>Opens a file inside the package by the relative path <see cref="ImportFileAsync"/> returned.</summary>
     Task<Stream> OpenFileAsync(string relativePath, CancellationToken cancellationToken = default);
+
+    /// <summary>The project's analysis cache (its <c>cache/</c> folder on desktop), or null when it has nowhere to keep one.</summary>
+    ICacheStore? Cache => null;
 }
 
 /// <summary>
@@ -40,6 +43,16 @@ public interface IProjectStorage
 public readonly record struct CacheKey(string Artifact, string InputsHash, string ParamsHash, int AlgorithmVersion)
 {
     public override string ToString() => $"{Artifact}-{InputsHash}-{ParamsHash}-v{AlgorithmVersion}";
+
+    /// <summary>A short hash of a description of the parameters, for <see cref="ParamsHash"/>.</summary>
+    public static string HashOf(string parameters) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(parameters)))[..16];
+
+    /// <summary>
+    /// The audio's content hash shortened for a key, or null when it has none (nothing is cached then, since the key
+    /// couldn't tell two recordings apart).
+    /// </summary>
+    public static string? InputsOf(string? contentHash) => string.IsNullOrEmpty(contentHash) ? null : contentHash[..Math.Min(32, contentHash.Length)];
 }
 
 /// <summary>The analysis cache. Never holds a user decision, so losing it only costs recomputation.</summary>

@@ -230,11 +230,14 @@ internal sealed class FakeVocalAligner(params double?[] times) : IVocalAligner
 
     public (double From, double To, IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> Lines, IReadOnlyList<int> First, IReadOnlyList<int> Last)? Last { get; private set; }
 
+    public AlignmentCache? Cache { get; private set; }
+
     public Task<VocalAlignment> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds,
         IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines, IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines,
-        CancellationToken cancellationToken = default)
+        AlignmentCache? cache = null, CancellationToken cancellationToken = default)
     {
         Last = (fromSeconds, toSeconds, lines, firstLines, lastLines);
+        Cache = cache;
         return Task.FromResult(new VocalAlignment(firstLines[^1], ChooseLast?.Invoke(lastLines) ?? lastLines[0], times));
     }
 }

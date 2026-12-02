@@ -1,4 +1,5 @@
 using Wordrum.Audio;
+using Wordrum.Core.Platform;
 
 namespace Wordrum.App.Platform;
 
@@ -8,6 +9,12 @@ namespace Wordrum.App.Platform;
 /// </summary>
 /// <param name="Starts">One time per syllable of the chosen lines, in order (seconds in the vocal's time); null where none was found.</param>
 public sealed record VocalAlignment(int FirstLine, int LastLine, IReadOnlyList<double?> Starts);
+
+/// <summary>
+/// Where the aligner may keep the speech model's output for a vocal (the slow part), so aligning the same window
+/// again, after fixing a few syllables say, skips it. <paramref name="ContentHash"/> identifies the vocal's file.
+/// </summary>
+public sealed record AlignmentCache(ICacheStore Store, string? ContentHash);
 
 /// <summary>
 /// Finds when each syllable of a verse starts in a vocal recording (Docs/PLAN.md §7, syllable alignment), by forced
@@ -27,7 +34,8 @@ public interface IVocalAligner
     /// </summary>
     /// <param name="vocal">The vocal (a stem, or the mix when there is none).</param>
     /// <param name="lines">Lines in order, each its words, each word its syllables' spellings.</param>
+    /// <param name="cache">Where to keep the model's output between runs; null to always run the model.</param>
     Task<VocalAlignment> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds,
         IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines, IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines,
-        CancellationToken cancellationToken = default);
+        AlignmentCache? cache = null, CancellationToken cancellationToken = default);
 }

@@ -15,6 +15,10 @@ public sealed class FolderProjectStorage(string folderPath) : IProjectStorage
 
     private string ProjectFilePath => Path.Combine(FolderPath, ProjectPackage.ProjectFileName);
 
+    private FolderCacheStore? cache;
+
+    public ICacheStore? Cache => cache ??= new FolderCacheStore(Path.Combine(FolderPath, ProjectPackage.CacheFolderName));
+
     public async Task<Project> LoadAsync(CancellationToken cancellationToken = default)
     {
         if (!File.Exists(ProjectFilePath))

@@ -13,3 +13,5 @@
 # OS files
 [Dd]esktop.ini
 [Tt]humbs.db
+# Python bytecode (the alignment script)
+__pycache__/

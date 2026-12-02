@@ -2,6 +2,7 @@ using Wordrum.Analysis.Beats;
 using Wordrum.Analysis.Dsp;
 using Wordrum.Audio;
 using Wordrum.Core;
+using Wordrum.Core.Platform;
 
 namespace Wordrum.Analysis.Tests;
 
@@ -131,5 +132,49 @@ public class BeatDetectorTests
 
         Assert.Equal(37, Array.IndexOf(magnitudes, magnitudes.Max()));
         Assert.Equal(size / 2.0, magnitudes[37], 6);
+    }
+
+    [Fact]
+    public async Task Onset_envelopes_come_from_the_cache_the_second_time()
+    {
+        DecodedAudio loop = DrumLoop(95, 0.5, 8);
+        var cache = new MemoryCacheStore();
+
+        OnsetEnvelopes first = await OnsetEnvelopes.GetAsync(loop, cache, "feedface");
+        CacheKey key = OnsetEnvelopes.CacheKeyFor("feedface", loop)!.Value;
+        Assert.NotNull(await cache.TryReadAsync(key));
+
+        // Plant different envelopes under the key: the second call returns them, so it read the cache.
+        float[] planted = new float[first.FrameCount];
+        planted[3] = 9;
+        await cache.WriteAsync(key, OnsetEnvelopes.FromBands(first.FrameRate, planted, planted, planted, planted).ToCacheBlob());
+        OnsetEnvelopes second = await OnsetEnvelopes.GetAsync(loop, cache, "feedface");
+
+        Assert.Equal(first.FrameRate, second.FrameRate);
+        Assert.Equal(9, second[OnsetBand.Low][3]);
+    }
+
+    [Fact]
+    public async Task Cached_envelopes_give_the_same_grid()
+    {
+        DecodedAudio loop = DrumLoop(95, 0.5, 20);
+        var cache = new MemoryCacheStore();
+
+        BeatGridProposal fresh = BeatDetector.Propose(await BeatDetector.AnalyseAsync(loop, null, cache, "feedface"));
+        BeatGridProposal cached = BeatDetector.Propose(await BeatDetector.AnalyseAsync(loop, null, cache, "feedface"));
+
+        Assert.Equal(fresh.Bpm, cached.Bpm);
+        Assert.Equal(fresh.BeatSeconds.ToArray(), cached.BeatSeconds.ToArray());
+    }
+
+    [Fact]
+    public async Task Audio_without_a_content_hash_isnt_cached()
+    {
+        var cache = new MemoryCacheStore();
+        DecodedAudio loop = DrumLoop(95, 0.5, 4);
+
+        await OnsetEnvelopes.GetAsync(loop, cache, "");
+
+        Assert.Null(OnsetEnvelopes.CacheKeyFor("", loop));
     }
 }

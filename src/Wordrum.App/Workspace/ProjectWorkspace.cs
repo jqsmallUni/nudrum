@@ -47,6 +47,20 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     [ObservableProperty]
     private IProjectStorage? storage;
 
+    private readonly MemoryCacheStore sessionCache = new();
+
+    /// <summary>
+    /// The analysis cache (Docs/PLAN.md §7.2): the project's own when it has one, otherwise one that lasts while the
+    /// app runs.
+    /// </summary>
+    public ICacheStore Cache => Storage?.Cache ?? sessionCache;
+
+    /// <summary>The content hash of the stem of this kind, or of the mix when there's no such stem (null if neither).</summary>
+    public string? ContentHashOf(StemKind? kind) =>
+        Session?.Current.Song.Audio is not { } audio ? null
+        : kind is { } k && audio.Stems[k] is { } stem ? stem.ContentHash
+        : audio.ContentHash;
+
     [ObservableProperty]
     private DecodedAudio? audio;
 
@@ -283,7 +297,8 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
         string what = plan.IsFresh ? "finding which lines it sings" : $"{plan.LineSyllables.Skip(plan.VerseFirstLine).Sum(l => l.Count)} syllables";
         await RunBusyAsync($"Aligning {name} to the {(vocals is null ? "mix" : "vocal stem")}, {what}… (the first time downloads the speech model)", async () =>
         {
-            VocalAlignment found = await aligner.AlignAsync(audio, from + offset, to + offset, plan.Lines, plan.FirstLines, plan.LastLines);
+            var cache = new AlignmentCache(Cache, ContentHashOf(vocals is null ? null : StemKind.Vocals));
+            VocalAlignment found = await aligner.AlignAsync(audio, from + offset, to + offset, plan.Lines, plan.FirstLines, plan.LastLines, cache);
             var (ids, starts) = plan.VerseTimes(found.FirstLine, found.LastLine, found.Starts);
             double?[] mixTimes = [.. starts.Select(t => t - offset)];
             int missing = mixTimes.Count(t => t is null);

@@ -9,7 +9,8 @@ Reads a JSON request on stdin:
    "first": [3, 4, 5], "last": [10, 11, 12],                candidate first and last lines (indexes into lines)
    "starts": [0.0, 0.25, ...],                               candidate times the verse starts (seconds, optional)
    "letter_bonus": 1.5,                                      reward per letter when comparing line ranges (optional)
-   "wildcard_penalty": 1.0}                                  wildcard before the lines; null turns it off (optional)
+   "wildcard_penalty": 1.0,                                  wildcard before the lines; null turns it off (optional)
+   "emission_cache": "emission.pt"}                          the model's output: loaded if there, else saved (optional)
 For every candidate pair (first <= last) the lines from first to last are aligned to the audio between from and to,
 and the pair whose alignment is most likely, plus a small reward per letter, wins: lines the vocal doesn't hold cost
 far more than the reward, and lines it holds but were left out lose it. Without "first"/"last", all the lines are aligned. Then each candidate start is tried with
@@ -128,10 +129,16 @@ def main():
 
     labels = BUNDLE.get_labels()
     index = {c: i for i, c in enumerate(labels)}
-    cache = request.get("emission_cache")  # for testing: reuse the model's output for the same audio and window
+    # The app's analysis cache: the model's output for this audio and window, saved by an earlier run (or saved here
+    # for the next one). An unreadable file is ignored and the model runs.
+    cache = request.get("emission_cache")
+    emission = None
     if cache and os.path.exists(cache):
-        emission = torch.load(cache)
-    else:
+        try:
+            emission = torch.load(cache)
+        except Exception:
+            emission = None
+    if emission is None:
         model = BUNDLE.get_model()
         with torch.inference_mode():
             emission, _ = model(wave)

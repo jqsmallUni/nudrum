@@ -29,9 +29,10 @@ public static class BeatDetector
     /// <summary>The expensive part, kept so <see cref="Propose"/> can be re-run at another tempo instantly.</summary>
     public sealed record BeatAnalysis(OnsetEnvelopes Envelopes, IReadOnlyList<TempoCandidate> Candidates, double DurationSeconds);
 
-    public static async ValueTask<BeatAnalysis> AnalyseAsync(DecodedAudio audio, IWorkContext? work = null)
+    /// <param name="cache">Where the onset envelopes (the slow part) are kept between runs, keyed by <paramref name="contentHash"/>.</param>
+    public static async ValueTask<BeatAnalysis> AnalyseAsync(DecodedAudio audio, IWorkContext? work = null, ICacheStore? cache = null, string? contentHash = null)
     {
-        OnsetEnvelopes envelopes = await OnsetEnvelopes.ComputeAsync(audio, work, 0, 0.9);
+        OnsetEnvelopes envelopes = await OnsetEnvelopes.GetAsync(audio, cache, contentHash, work, 0, 0.9);
         IReadOnlyList<TempoCandidate> candidates = TempoEstimator.Estimate(envelopes[OnsetBand.Full], envelopes.FrameRate);
         work?.ReportProgress(1);
         return new BeatAnalysis(envelopes, candidates, audio.DurationSeconds);

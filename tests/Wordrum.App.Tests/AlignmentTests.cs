@@ -1,6 +1,7 @@
 using Wordrum.App.Workspace;
 using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
+using Wordrum.Core.Platform;
 using Wordrum.Core.Time;
 
 namespace Wordrum.App.Tests;
@@ -122,5 +123,19 @@ public class AlignmentTests
 
         Assert.Equal("four", plan.Lines[plan.VerseFirstLine][0][0]);
         Assert.Equal("one", plan.Lines[plan.VerseFirstLine - 1][0][0]); // the start of the line, as context
+    }
+
+    [Fact]
+    public async Task Alignment_gets_a_cache_keyed_by_the_audio_it_reads()
+    {
+        Project project = Song("ain't hard to-day tell\nnext line here", writeVerse1: true);
+        project = project with { Song = project.Song with { Audio = project.Song.Audio! with { ContentHash = "mixhash" } } };
+        var (vm, aligner) = await OpenAsync(project, 0.26, 0.76, 1.17, 1.5, 3.0);
+
+        await vm.Workspace.AlignVerseCommand.ExecuteAsync(null);
+
+        Assert.Equal("mixhash", aligner.Cache!.ContentHash); // no vocal stem: the mix
+        Assert.IsType<MemoryCacheStore>(aligner.Cache.Store); // this test project has no cache folder
+        Assert.Same(vm.Workspace.Cache, aligner.Cache.Store);
     }
 }

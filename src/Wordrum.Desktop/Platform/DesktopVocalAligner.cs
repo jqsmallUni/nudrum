@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Wordrum.App.Platform;
 using Wordrum.Audio;
+using Wordrum.Core.Platform;
 
 namespace Wordrum.Desktop.Platform;
 
@@ -17,6 +18,14 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
 {
     public const string ScriptName = "align_syllables.py";
 
+    /// <summary>
+    /// The speech model's output for a window is cached under this version: change it when the script's model or the
+    /// way it reads the audio changes. (The entry is PyTorch's own file, which the script saves and loads.)
+    /// </summary>
+    public const int EmissionVersion = 1;
+
+    private const string ModelName = "WAV2VEC2_ASR_BASE_960H";
+
     private readonly string? python = PythonOf(locator.Find());
 
     private static string Script => Path.Combine(AppContext.BaseDirectory, "Scripts", ScriptName);
@@ -29,7 +38,7 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
 
     public async Task<VocalAlignment> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds,
         IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines, IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines,
-        CancellationToken cancellationToken = default)
+        AlignmentCache? cache = null, CancellationToken cancellationToken = default)
     {
         string exe = python ?? throw new InvalidOperationException(Status);
         string folder = Path.Combine(Path.GetTempPath(), "wordrum-align-" + Guid.NewGuid().ToString("N"));
@@ -42,7 +51,13 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
             await using (FileStream file = File.Create(wav))
                 WavWriter.Write(file, vocal, from, to - from);
 
-            string request = JsonSerializer.Serialize(new Request(wav, 0, to - from, lines, firstLines, lastLines), RequestContext.Default.Request);
+            // The model's output for this window: from the cache when it's there, and kept for next time when not.
+            CacheKey? key = cache is null ? null : EmissionKey(cache.ContentHash, vocal, from, to);
+            string emission = Path.Combine(folder, "emission.pt");
+            bool cached = key is { } hit && await cache!.Store.TryReadAsync(hit, cancellationToken) is { } bytes
+                && await WriteAsync(emission, bytes, cancellationToken);
+
+            string request = JsonSerializer.Serialize(new Request(wav, 0, to - from, lines, firstLines, lastLines, emission), RequestContext.Default.Request);
             var start = new ProcessStartInfo(exe)
             {
                 UseShellExecute = false,
@@ -71,12 +86,30 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
                 string tail = string.Join(" ", (await errors).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(2));
                 throw new IOException($"Alignment failed (exit code {process.ExitCode}). {tail}");
             }
+            if (key is { } miss && !cached && File.Exists(emission))
+                await cache!.Store.WriteAsync(miss, await File.ReadAllBytesAsync(emission, CancellationToken.None), CancellationToken.None);
             return Parse(output, from);
         }
         finally
         {
             try { Directory.Delete(folder, recursive: true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>
+    /// The cache key of the model's output for the vocal with this content hash between two times (the samples
+    /// <see cref="WavWriter"/> writes), or null when the vocal has no hash.
+    /// </summary>
+    internal static CacheKey? EmissionKey(string? contentHash, DecodedAudio vocal, double from, double to) =>
+        CacheKey.InputsOf(contentHash) is { } inputs
+            ? new CacheKey("emissions", inputs, CacheKey.HashOf(FormattableString.Invariant(
+                $"{ModelName}|{vocal.SampleRate}|{vocal.Channels}|{(long)Math.Round(from * vocal.SampleRate)}|{(long)Math.Round((to - from) * vocal.SampleRate)}")), EmissionVersion)
+            : null;
+
+    private static async Task<bool> WriteAsync(string path, byte[] bytes, CancellationToken cancellationToken)
+    {
+        await File.WriteAllBytesAsync(path, bytes, cancellationToken);
+        return true;
     }
 
     /// <summary>The script's answer, with its start times shifted back to the vocal's time.</summary>
@@ -102,7 +135,7 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
     }
 
     internal sealed record Request(string audio, double from, double to, IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines,
-        IReadOnlyList<int> first, IReadOnlyList<int> last);
+        IReadOnlyList<int> first, IReadOnlyList<int> last, string? emission_cache = null);
 }
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(DesktopVocalAligner.Request))]

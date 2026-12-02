@@ -8,6 +8,7 @@ using Wordrum.App.Workspace;
 using Wordrum.Audio;
 using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
+using Wordrum.Core.Platform;
 using Wordrum.Core.Time;
 
 namespace Wordrum.App.Stages.BeatGrid;
@@ -97,7 +98,9 @@ public sealed partial class BeatGridViewModel : ObservableObject, ITimelineHost
         try
         {
             var progress = new Progress<double>(p => DetectionProgress = p);
-            BeatDetector.BeatAnalysis analysis = await Workspace.BackgroundRunner.RunAsync(work => BeatDetector.AnalyseAsync(source, work), progress);
+            ICacheStore cache = Workspace.Cache;
+            string? hash = Workspace.ContentHashOf(drums is null ? null : StemKind.Drums);
+            BeatDetector.BeatAnalysis analysis = await Workspace.BackgroundRunner.RunAsync(work => BeatDetector.AnalyseAsync(source, work, cache, hash), progress);
             beatAnalysis = analysis;
             analysedAudio = source;
             stemOffsetSeconds = drums?.OffsetSeconds ?? 0;
