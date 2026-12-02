@@ -286,6 +286,19 @@ public sealed class RhythmGrid : Control
             case Key.Right:
                 vm.Nudge(shift ? 10 : 1);
                 break;
+            case Key.A when ctrl:
+                vm.SelectAll();
+                break;
+            case Key.C when ctrl:
+                vm.CopySelection();
+                break;
+            case Key.V when ctrl:
+                vm.PasteAtSelection();
+                break;
+            case Key.Delete:
+            case Key.Back:
+                vm.ResetSelection();
+                break;
             case Key.R:
                 vm.ToggleRest();
                 break;

@@ -289,4 +289,47 @@ public class SyllablesTests
         Assert.Equal("", s.Draft[1].Nucleus);                    // read back from the word list
         Assert.Equal(["T", "N"], s.Draft[1].Onset);
     }
+
+    [Fact]
+    public async Task Ctrl_A_selects_every_note_and_Delete_clears_them_to_a_rest_per_bar()
+    {
+        var (vm, _) = await OpenAsync(NewSong());
+        SyllablesViewModel s = vm.Syllables;
+        s.LyricsText = "one two three four five six";
+        s.Select(0, extend: false);
+        s.Split(4);
+        Assert.Equal(5, s.Cells.Count);
+
+        s.SelectAll();
+        Assert.Equal((0, 4), s.Selection);
+        s.ResetSelection();
+
+        Assert.Equal(2, s.Cells.Count);                         // one rest per bar, no syllables in them
+        Assert.Equal((0, 1), s.Selection);
+        Assert.All(s.Cells, c => Assert.True(c.Note.IsRest && c.Syllable is null));
+        Assert.Equal(Tick.FromBeats(4), s.Cells[0].Note.Length);
+        vm.Workspace.Undo();
+        Assert.Equal(5, s.Cells.Count);
+    }
+
+    [Fact]
+    public async Task Copied_notes_paste_at_the_selection()
+    {
+        var (vm, _) = await OpenAsync(NewSong());
+        SyllablesViewModel s = vm.Syllables;
+        s.LyricsText = "one two three four five six nine eight";
+        s.Select(0, extend: false);
+        s.Split(4);                                             // bar 1 in quarters; bar 2 one note
+
+        s.Select(0, extend: false);
+        s.Select(3, extend: true);
+        s.CopySelection();
+        s.Select(4, extend: false);                             // bar 2
+        s.PasteAtSelection();
+
+        Assert.Equal(8, s.Cells.Count);
+        Assert.All(s.Cells, c => Assert.Equal(Tick.FromBeats(1), c.Note.Length));
+        Assert.Equal((4, 7), s.Selection);
+        Assert.Equal("eight", s.Cells[7].Syllable!.Text);
+    }
 }

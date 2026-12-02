@@ -8,7 +8,8 @@ Reads a JSON request on stdin:
    "lines": [[["ain't"], ["hard"], ["to", "tell"]], ...],   lines of words, each word its syllables' spellings
    "first": [3, 4, 5], "last": [10, 11, 12],                candidate first and last lines (indexes into lines)
    "starts": [0.0, 0.25, ...],                               candidate times the verse starts (seconds, optional)
-   "letter_bonus": 1.5}                                      reward per letter when comparing line ranges (optional)
+   "letter_bonus": 1.5,                                      reward per letter when comparing line ranges (optional)
+   "wildcard_penalty": 1.0}                                  wildcard before the lines; null turns it off (optional)
 For every candidate pair (first <= last) the lines from first to last are aligned to the audio between from and to,
 and the pair whose alignment is most likely, plus a small reward per letter, wins: lines the vocal doesn't hold cost
 far more than the reward, and lines it holds but were left out lose it. Without "first"/"last", all the lines are aligned. Then each candidate start is tried with
@@ -18,6 +19,7 @@ Writes {"first": f, "last": l, "starts": [...], "ends": [...], "score": s} on st
 of lines f..l (seconds, null where nothing alignable was found), and the winning alignment's log probability.
 """
 import json
+import os
 import sys
 
 import soundfile as sf
@@ -25,21 +27,38 @@ import torch
 import torchaudio
 from torchaudio.pipelines import WAV2VEC2_ASR_BASE_960H as BUNDLE
 
+# How much less likely than the best letter the wildcard is at each frame (log probability); None turns it off.
+WILDCARD_PENALTY = 1.0
+
+
+def is_placeholder(word):
+    """A word in square brackets ("[censored]", "[ad-lib]") stands for something that isn't sung as written."""
+    text = "".join(word).strip()
+    return text.startswith("[") and text.endswith("]")
+
 
 def tokens_for(lines, index):
-    """Letter tokens for these lines with '|' between words, and which syllable (counted across the lines) each is."""
+    """Letter tokens for these lines with '|' between words, and which syllable (counted across the lines) each is.
+    With a wildcard ('*' in index) the tokens start with it, so singing before the lines that isn't in the lyrics has
+    somewhere to go. Placeholder words give no letters: their syllables are left for the app to spread out."""
     tokens, owner = [], []
+    if "*" in index:
+        tokens.append(index["*"])
+        owner.append(None)
     syllable = 0
     first_word = True
     for line in lines:
         for word in line:
+            if is_placeholder(word):
+                syllable += len(word)
+                continue
             if not first_word:
                 tokens.append(index["|"])
                 owner.append(None)
             first_word = False
             for piece in word:
                 for ch in piece.upper():
-                    if ch in index and ch not in "-|":
+                    if ch in index and ch not in "-|*":
                         tokens.append(index[ch])
                         owner.append(syllable)
                 syllable += 1
@@ -109,10 +128,26 @@ def main():
 
     labels = BUNDLE.get_labels()
     index = {c: i for i, c in enumerate(labels)}
-    model = BUNDLE.get_model()
-    with torch.inference_mode():
-        emission, _ = model(wave)
-        emission = torch.log_softmax(emission, dim=-1)
+    cache = request.get("emission_cache")  # for testing: reuse the model's output for the same audio and window
+    if cache and os.path.exists(cache):
+        emission = torch.load(cache)
+    else:
+        model = BUNDLE.get_model()
+        with torch.inference_mode():
+            emission, _ = model(wave)
+            emission = torch.log_softmax(emission, dim=-1)
+        if cache:
+            torch.save(emission, cache)
+
+    # The wildcard: a symbol that can stand for any singing, scored at each frame as the most likely letter there minus
+    # a penalty. Put before the lines, it takes vocals before the verse that aren't in the lyrics (a hook's end, an
+    # ad-lib) instead of the verse's first words being stretched over them; the real words still match their own
+    # audio better than the wildcard does.
+    penalty = request.get("wildcard_penalty", WILDCARD_PENALTY)
+    if penalty is not None:
+        wildcard = emission[:, :, 1:].max(dim=-1, keepdim=True).values - float(penalty)
+        emission = torch.cat([emission, wildcard], dim=-1)
+        index["*"] = emission.shape[-1] - 1
     frames = emission.shape[1]
     seconds_per_frame = wave.shape[1] / frames / BUNDLE.sample_rate
 

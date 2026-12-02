@@ -30,7 +30,7 @@
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="4,0,0,6">
               <TextBlock Classes="strong" Text="Rhythm" VerticalAlignment="Center" />
               <TextBlock Classes="caption" VerticalAlignment="Center"
-                         Text="2–9 split · 1 merge · 0/R rest · S stress · ←/→ timing (Shift ×10) · Ctrl+←/→ select · double-click rest" />
+                         Text="2–9 split · 1 merge · 0/R rest · S stress · ←/→ timing (Shift ×10) · Ctrl+←/→ select · Ctrl+A all · Ctrl+C / Ctrl+V copy, paste · Del clear · double-click rest" />
             </StackPanel>
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="4,0,0,6"
                         IsVisible="{Binding Workspace.VocalAligner, Converter={x:Static ObjectConverters.IsNotNull}}">

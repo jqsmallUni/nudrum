@@ -346,6 +346,98 @@ public static class RhythmCommands
         return result;
     }
 
+    // ---------- Reset, copy and paste ----------
+
+    /// <summary>
+    /// Clears notes <paramref name="first"/>..<paramref name="last"/>: every bar they cover becomes one rest filling
+    /// it, and a bar they only partly cover gets one rest over just the covered part, so no syllables are sung there
+    /// (the syllables move on to the next sung notes). Gaps between the notes (between verses) stay empty.
+    /// </summary>
+    public static IEditCommand ResetNotes(int first, int last) => Edit("Clear notes", (rhythm, project) =>
+    {
+        if (!Valid(rhythm, first, last))
+            return rhythm;
+        TempoMap map = project.Song.TempoMap;
+        var replacement = new List<RhythmNote>();
+        foreach ((Tick from, Tick to) in Runs(rhythm, first, last))
+        {
+            Tick at = from;
+            while (at < to)
+            {
+                Tick barEnd = map.HasGrid ? Tick.FromBeats(map.FirstBeatOfBar(map.BarAt(at).Bar + 1)) : to;
+                Tick end = barEnd > at ? Tick.Min(barEnd, to) : to;
+                replacement.Add(new RhythmNote(at, end - at, IsRest: true));
+                at = end;
+            }
+        }
+        return rhythm.RemoveRange(first, last - first + 1).InsertRange(first, replacement);
+    });
+
+    /// <summary>The selected notes' spans, joining notes that touch, so gaps between verses aren't filled.</summary>
+    private static List<(Tick From, Tick To)> Runs(ImmutableArray<RhythmNote> rhythm, int first, int last)
+    {
+        var runs = new List<(Tick From, Tick To)>();
+        for (int i = first; i <= last; i++)
+        {
+            if (runs.Count > 0 && runs[^1].To == rhythm[i].Start)
+                runs[^1] = (runs[^1].From, rhythm[i].End);
+            else
+                runs.Add((rhythm[i].Start, rhythm[i].End));
+        }
+        return runs;
+    }
+
+    /// <summary>
+    /// Copied notes: their lengths, rests and timing (slides), with starts relative to the first one, and how long the
+    /// copied stretch is.
+    /// </summary>
+    public sealed record RhythmPattern(ImmutableArray<RhythmNote> Notes, Tick Length);
+
+    /// <summary>Notes <paramref name="first"/>..<paramref name="last"/> of <paramref name="rhythm"/> as a pattern, or null if the range isn't valid.</summary>
+    public static RhythmPattern? Copy(IReadOnlyList<RhythmNote> rhythm, int first, int last)
+    {
+        if (first < 0 || last < first || last >= rhythm.Count)
+            return null;
+        Tick origin = rhythm[first].Start;
+        return new RhythmPattern([.. rhythm.Skip(first).Take(last - first + 1).Select(n => n with { Start = n.Start - origin })], rhythm[last].End - origin);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="pattern"/> starting where note <paramref name="at"/> starts, replacing the notes it
+    /// covers (a note it ends partway through keeps its remainder). It stops at the end of the run of notes it lands in,
+    /// so it never spills into a gap between verses; the last pasted note is cut there if needed.
+    /// </summary>
+    public static IEditCommand Paste(int at, RhythmPattern pattern) => Edit("Paste notes", rhythm =>
+    {
+        if (at < 0 || at >= rhythm.Length || pattern.Notes.IsDefaultOrEmpty)
+            return rhythm;
+        Tick start = rhythm[at].Start;
+        int runEnd = at;
+        while (runEnd + 1 < rhythm.Length && rhythm[runEnd + 1].Start == rhythm[runEnd].End)
+            runEnd++;
+        Tick end = start + Tick.Min(pattern.Length, rhythm[runEnd].End - start);
+
+        var pasted = new List<RhythmNote>();
+        foreach (RhythmNote n in pattern.Notes)
+        {
+            Tick from = start + n.Start;
+            if (from >= end)
+                break;
+            pasted.Add(n with { Start = from, Length = Tick.Min(n.Length, end - from) });
+        }
+
+        var result = ImmutableArray.CreateBuilder<RhythmNote>();
+        result.AddRange(rhythm.Take(at));
+        result.AddRange(pasted);
+        foreach (RhythmNote n in rhythm.Skip(at))
+        {
+            if (n.End <= end)
+                continue; // covered by the paste
+            result.Add(n.Start < end ? n with { Start = end, Length = n.End - end } : n);
+        }
+        return result.ToImmutable();
+    });
+
     /// <summary>Replaces the whole rhythm (used when importing).</summary>
     public static IEditCommand SetRhythm(ImmutableArray<RhythmNote> rhythm, string name = "Set rhythm") => Edit(name, _ => rhythm);
 
