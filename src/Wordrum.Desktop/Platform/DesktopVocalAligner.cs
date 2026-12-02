@@ -38,7 +38,7 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
 
     public async Task<VocalAlignment> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds,
         IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines, IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines,
-        AlignmentCache? cache = null, CancellationToken cancellationToken = default)
+        IReadOnlyList<AlignmentAnchor>? anchors = null, AlignmentCache? cache = null, CancellationToken cancellationToken = default)
     {
         string exe = python ?? throw new InvalidOperationException(Status);
         string folder = Path.Combine(Path.GetTempPath(), "wordrum-align-" + Guid.NewGuid().ToString("N"));
@@ -57,7 +57,9 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
             bool cached = key is { } hit && await cache!.Store.TryReadAsync(hit, cancellationToken) is { } bytes
                 && await WriteAsync(emission, bytes, cancellationToken);
 
-            string request = JsonSerializer.Serialize(new Request(wav, 0, to - from, lines, firstLines, lastLines, emission), RequestContext.Default.Request);
+            // Fixed syllables as [line, syllable, seconds into the window].
+            double[][]? fixedTimes = anchors is { Count: > 0 } ? [.. anchors.Select(a => new[] { a.Line, a.Syllable, a.Seconds - from })] : null;
+            string request = JsonSerializer.Serialize(new Request(wav, 0, to - from, lines, firstLines, lastLines, emission, fixedTimes), RequestContext.Default.Request);
             var start = new ProcessStartInfo(exe)
             {
                 UseShellExecute = false,
@@ -120,7 +122,10 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
         return new VocalAlignment(
             root.GetProperty("first").GetInt32(),
             root.GetProperty("last").GetInt32(),
-            [.. root.GetProperty("starts").EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Number ? e.GetDouble() + offsetSeconds : (double?)null)]);
+            [.. root.GetProperty("starts").EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Number ? e.GetDouble() + offsetSeconds : (double?)null)],
+            root.TryGetProperty("doubtful", out JsonElement doubtful) && doubtful.ValueKind == JsonValueKind.Array
+                ? [.. doubtful.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.True)]
+                : null);
     }
 
     /// <summary>The Python that runs Demucs: the one named in a <c>python -m demucs</c> command, or the one beside a venv's <c>demucs.exe</c>.</summary>
@@ -135,7 +140,7 @@ public sealed class DesktopVocalAligner(DemucsLocator locator) : IVocalAligner
     }
 
     internal sealed record Request(string audio, double from, double to, IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines,
-        IReadOnlyList<int> first, IReadOnlyList<int> last, string? emission_cache = null);
+        IReadOnlyList<int> first, IReadOnlyList<int> last, string? emission_cache = null, double[][]? anchors = null);
 }
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(DesktopVocalAligner.Request))]

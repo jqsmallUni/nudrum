@@ -123,7 +123,7 @@ public static class RhythmCommands
             for (int i = 0; i < parts; i++)
             {
                 Tick from = start + new Tick(span * i / parts), to = start + new Tick(span * (i + 1) / parts);
-                replacement.Add(new RhythmNote(from, to - from, Slide: i == 0 ? rhythm[first].Slide : Tick.Zero));
+                replacement.Add(new RhythmNote(from, to - from, Slide: i == 0 ? rhythm[first].Slide : Tick.Zero, IsFixed: i == 0 && rhythm[first].IsFixed, IsDoubtful: i == 0 && rhythm[first].IsDoubtful));
             }
             return rhythm.RemoveRange(first, last - first + 1).InsertRange(first, replacement);
         });
@@ -134,15 +134,29 @@ public static class RhythmCommands
         if (!Valid(rhythm, first, last))
             return rhythm;
         bool makeRest = !Enumerable.Range(first, last - first + 1).All(i => rhythm[i].IsRest);
-        return Update(rhythm, first, last, (_, n) => n with { IsRest = makeRest, Slide = makeRest ? Tick.Zero : n.Slide });
+        return Update(rhythm, first, last, (_, n) => n with { IsRest = makeRest, Slide = makeRest ? Tick.Zero : n.Slide, IsFixed = !makeRest && n.IsFixed, IsDoubtful = !makeRest && n.IsDoubtful });
     });
+
+    // Edits that set when a note is sung mark it fixed (RhythmNote.IsFixed), so aligning again keeps it.
 
     /// <summary>Moves the notes' slide by <paramref name="delta"/> ticks.</summary>
     public static IEditCommand NudgeSlide(int first, int last, Tick delta) => Edit("Nudge timing", rhythm =>
-        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = n.Slide + delta }) : rhythm);
+        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = n.Slide + delta, IsFixed = true, IsDoubtful = false }) : rhythm);
 
     public static IEditCommand SetSlide(int first, int last, Tick slide) => Edit(slide == Tick.Zero ? "Reset timing" : "Set timing", rhythm =>
-        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = slide }) : rhythm);
+        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = slide, IsFixed = true, IsDoubtful = false }) : rhythm);
+
+    /// <summary>
+    /// Fixes the sung notes (aligning again keeps them, Docs/PLAN.md §7), or unfixes them when they all are fixed already.
+    /// </summary>
+    public static IEditCommand ToggleFixed(int first, int last) => Edit("Toggle fixed timing", rhythm =>
+    {
+        if (!Valid(rhythm, first, last))
+            return rhythm;
+        var sung = Enumerable.Range(first, last - first + 1).Where(i => !rhythm[i].IsRest).ToList();
+        bool fix = !sung.All(i => rhythm[i].IsFixed);
+        return Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { IsFixed = fix, IsDoubtful = n.IsDoubtful && !fix });
+    });
 
     /// <summary>Slides in between change linearly (by position) from the first selected note's slide to the last's.</summary>
     public static IEditCommand InterpolateSlide(int first, int last) => Edit("Interpolate timing", rhythm =>
@@ -156,7 +170,7 @@ public static class RhythmCommands
             if (n.IsRest || span <= 0)
                 return n;
             double t = (n.Start - a.Start).Value / span;
-            return n with { Slide = new Tick((long)Math.Round(a.Slide.Value + (b.Slide - a.Slide).Value * t)) };
+            return n with { Slide = new Tick((long)Math.Round(a.Slide.Value + (b.Slide - a.Slide).Value * t)), IsFixed = true, IsDoubtful = false };
         });
     });
 
@@ -168,7 +182,7 @@ public static class RhythmCommands
         int source = first - 1;
         while (source >= 0 && rhythm[source].IsRest)
             source--;
-        return source < 0 ? rhythm : Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = rhythm[source].Slide });
+        return source < 0 ? rhythm : Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = rhythm[source].Slide, IsFixed = true, IsDoubtful = false });
     });
 
     /// <summary>The shortest a note can be made by dragging its edge: a 32nd of a beat.</summary>
@@ -191,7 +205,7 @@ public static class RhythmCommands
             bool touching = before >= 0 && rhythm[before].End == self.Start;
             Tick lowest = touching ? rhythm[before].Start + MinimumLength : before >= 0 ? rhythm[before].End : Tick.Zero;
             to = Tick.Max(lowest, Tick.Min(to, self.End - MinimumLength));
-            builder[note] = self with { Start = to, Length = self.End - to };
+            builder[note] = self with { Start = to, Length = self.End - to, IsFixed = !self.IsRest, IsDoubtful = false };
             if (touching)
                 builder[before] = rhythm[before] with { Length = to - rhythm[before].Start };
         }
@@ -203,7 +217,7 @@ public static class RhythmCommands
             to = Tick.Min(highest, Tick.Max(to, self.Start + MinimumLength));
             builder[note] = self with { Length = to - self.Start };
             if (touching)
-                builder[after] = rhythm[after] with { Start = to, Length = rhythm[after].End - to };
+                builder[after] = rhythm[after] with { Start = to, Length = rhythm[after].End - to, IsFixed = !rhythm[after].IsRest, IsDoubtful = false };
         }
         return builder.ToImmutable();
     });
@@ -261,14 +275,20 @@ public static class RhythmCommands
     /// next one starts, at most a beat; longer gaps become rests. The verse gets one sung note per time: with as many
     /// times as it has syllables now, later verses' syllables stay where they are; with more or fewer, the verse takes
     /// that many syllables and the ones after it move along (for verses whose rhythm isn't written yet).
+    /// <paramref name="keep"/> (one per time, or null) gives the notes the user fixed: those come back exactly as they
+    /// were (start, timing, and length when there's room), still fixed. <paramref name="doubtful"/> (one per time, or
+    /// null) marks the notes the aligner wasn't sure of.
     /// </summary>
-    public static IEditCommand AlignVerse(Tick from, Tick to, IReadOnlyList<double?> sungSeconds, string name = "Align to vocal") => Edit(name, (rhythm, project) =>
+    public static IEditCommand AlignVerse(Tick from, Tick to, IReadOnlyList<double?> sungSeconds, string name = "Align to vocal",
+        IReadOnlyList<RhythmNote?>? keep = null, IReadOnlyList<bool>? doubtful = null) => Edit(name, (rhythm, project) =>
     {
         int count = sungSeconds.Count;
         if (count == 0 || to <= from || (to - from).Value < count * MinimumLength.Value)
             return rhythm;
         TempoMap map = project.Song.TempoMap;
-        double[] seconds = FillGaps(sungSeconds, map.SecondsAt(from), map.SecondsAt(to));
+        RhythmNote? Kept(int i) => keep is not null && i < keep.Count ? keep[i] : null;
+        double?[] given = [.. sungSeconds.Select((t, i) => Kept(i) is { } k ? map.SecondsAt(k.Start + k.Slide) : t)];
+        double[] seconds = FillGaps(given, map.SecondsAt(from), map.SecondsAt(to));
 
         var starts = new long[count];
         var slides = new long[count];
@@ -278,6 +298,13 @@ public static class RhythmCommands
         {
             long exact = map.TickAt(seconds[i]).Value;
             long latest = to.Value - (count - i) * minimum; // room for the notes still to come
+            if (Kept(i) is { } k && k.Start.Value >= from.Value && k.Start.Value <= latest && k.Start.Value >= previous + minimum)
+            {
+                starts[i] = k.Start.Value;
+                slides[i] = k.Slide.Value;
+                previous = starts[i];
+                continue;
+            }
             long grid = Math.Clamp(NearestGridTick(exact), from.Value, latest);
             if (grid < previous + minimum)
                 grid = Math.Min(previous + minimum, latest);
@@ -292,8 +319,10 @@ public static class RhythmCommands
         for (int i = 0; i < count; i++)
         {
             long next = i + 1 < count ? starts[i + 1] : to.Value;
-            long length = Math.Min(next - starts[i], Tick.PerBeat);
-            notes.Add(new RhythmNote(new Tick(starts[i]), new Tick(length), Slide: new Tick(slides[i])));
+            RhythmNote? kept = Kept(i);
+            long length = Math.Min(next - starts[i], kept is { } k ? k.Length.Value : Tick.PerBeat);
+            bool unsure = kept is null && doubtful is not null && i < doubtful.Count && doubtful[i];
+            notes.Add(new RhythmNote(new Tick(starts[i]), new Tick(length), Slide: new Tick(slides[i]), IsFixed: kept is not null, IsDoubtful: unsure));
             if (next - starts[i] > length)
                 notes.Add(new RhythmNote(new Tick(starts[i] + length), new Tick(next - starts[i] - length), IsRest: true));
         }
@@ -423,7 +452,7 @@ public static class RhythmCommands
             Tick from = start + n.Start;
             if (from >= end)
                 break;
-            pasted.Add(n with { Start = from, Length = Tick.Min(n.Length, end - from) });
+            pasted.Add(n with { Start = from, Length = Tick.Min(n.Length, end - from), IsFixed = false, IsDoubtful = false }); // fixed timing belongs to where it was set
         }
 
         var result = ImmutableArray.CreateBuilder<RhythmNote>();

@@ -298,16 +298,21 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
         await RunBusyAsync($"Aligning {name} to the {(vocals is null ? "mix" : "vocal stem")}, {what}… (the first time downloads the speech model)", async () =>
         {
             var cache = new AlignmentCache(Cache, ContentHashOf(vocals is null ? null : StemKind.Vocals));
-            VocalAlignment found = await aligner.AlignAsync(audio, from + offset, to + offset, plan.Lines, plan.FirstLines, plan.LastLines, cache);
-            var (ids, starts) = plan.VerseTimes(found.FirstLine, found.LastLine, found.Starts);
+            AlignmentAnchor[] anchors = [.. plan.Anchors(map).Select(a => new AlignmentAnchor(a.Line, a.Syllable, a.Seconds + offset))];
+            VocalAlignment found = await aligner.AlignAsync(audio, from + offset, to + offset, plan.Lines, plan.FirstLines, plan.LastLines, anchors, cache);
+            var (ids, starts, doubtful) = plan.VerseTimes(found.FirstLine, found.LastLine, found.Starts, found.Doubtful);
             double?[] mixTimes = [.. starts.Select(t => t - offset)];
             int missing = mixTimes.Count(t => t is null);
             int before = RhythmCommands.SyllablesIn(project, verse.Start, verse.End).Count;
-            Execute(RhythmCommands.AlignVerse(verse.Start, verse.End, mixTimes, $"Align {name} to the vocal"));
+            Execute(RhythmCommands.AlignVerse(verse.Start, verse.End, mixTimes, $"Align {name} to the vocal", plan.FixedNotes, doubtful));
             string lines = plan.IsFresh ? $" It sings {found.LastLine - plan.VerseFirstLine + 1} lines, ending \"{LineText(plan.Lines[found.LastLine])}\"." : "";
             string moved = ids.Count == before ? "" : $" It now holds {ids.Count} syllables instead of {before}, so later verses' syllables moved along.";
             Status = $"Aligned {ids.Count} syllables of {name} to the {(vocals is null ? "mix" : "vocal stem")}."
                 + lines + moved
+                + (anchors.Length > 0 ? $" Kept the {anchors.Length} syllable{(anchors.Length == 1 ? "" : "s")} you fixed." : "")
+                + (doubtful.Count(d => d) is > 0 and var unsure
+                    ? $" {unsure} look{(unsure == 1 ? "s" : "")} doubtful (orange outline; N jumps to the next): check {(unsure == 1 ? "it" : "them")}, fix any that are wrong, and align again."
+                    : "")
                 + (missing > 0 ? $" {missing} had no match and were spread between their neighbours." : "")
                 + " Undo puts the rhythm back." + (vocals is null ? " A vocal stem (Project page, Stems) aligns far better than the mix." : "");
         });

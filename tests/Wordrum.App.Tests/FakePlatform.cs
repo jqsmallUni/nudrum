@@ -228,16 +228,22 @@ internal sealed class FakeVocalAligner(params double?[] times) : IVocalAligner
 
     public Func<IReadOnlyList<int>, int>? ChooseLast { get; set; }
 
+    /// <summary>Which syllables the fake answer calls doubtful, if a test sets it.</summary>
+    public IReadOnlyList<bool>? Doubtful { get; set; }
+
     public (double From, double To, IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> Lines, IReadOnlyList<int> First, IReadOnlyList<int> Last)? Last { get; private set; }
 
     public AlignmentCache? Cache { get; private set; }
 
+    public IReadOnlyList<AlignmentAnchor>? Anchors { get; private set; }
+
     public Task<VocalAlignment> AlignAsync(DecodedAudio vocal, double fromSeconds, double toSeconds,
         IReadOnlyList<IReadOnlyList<IReadOnlyList<string>>> lines, IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines,
-        AlignmentCache? cache = null, CancellationToken cancellationToken = default)
+        IReadOnlyList<AlignmentAnchor>? anchors = null, AlignmentCache? cache = null, CancellationToken cancellationToken = default)
     {
         Last = (fromSeconds, toSeconds, lines, firstLines, lastLines);
         Cache = cache;
-        return Task.FromResult(new VocalAlignment(firstLines[^1], ChooseLast?.Invoke(lastLines) ?? lastLines[0], times));
+        Anchors = anchors;
+        return Task.FromResult(new VocalAlignment(firstLines[^1], ChooseLast?.Invoke(lastLines) ?? lastLines[0], times, Doubtful));
     }
 }

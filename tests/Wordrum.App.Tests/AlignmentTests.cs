@@ -1,3 +1,4 @@
+using Wordrum.App.Platform;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
@@ -137,5 +138,48 @@ public class AlignmentTests
         Assert.Equal("mixhash", aligner.Cache!.ContentHash); // no vocal stem: the mix
         Assert.IsType<MemoryCacheStore>(aligner.Cache.Store); // this test project has no cache folder
         Assert.Same(vm.Workspace.Cache, aligner.Cache.Store);
+    }
+
+    [Fact]
+    public async Task Syllables_the_user_fixed_are_anchors_and_stay_exactly_where_they_were()
+    {
+        // Verse 1's first bar in four notes: "ain't hard to-day" then "tell" fills bar 2. The user fixed "hard" 20 ticks late.
+        Project project = Song("ain't hard to-day tell\nnext line here", writeVerse1: true);
+        project = RhythmCommands.NudgeSlide(1, 1, new Tick(20)).Apply(project);
+        RhythmNote mine = project.Song.Rhythm[1];
+        var (vm, aligner) = await OpenAsync(project, 0.26, 0.9, 1.17, 1.5, 3.0);
+
+        await vm.Workspace.AlignVerseCommand.ExecuteAsync(null);
+
+        TempoMap map = vm.Workspace.Project!.Song.TempoMap;
+        AlignmentAnchor anchor = Assert.Single(aligner.Anchors!);
+        Assert.Equal((0, 1), (anchor.Line, anchor.Syllable)); // "hard": line 0, its second syllable
+        Assert.Equal(map.SecondsAt(mine.Start + mine.Slide), anchor.Seconds, 6);
+        RhythmNote[] sung = [.. vm.Workspace.Project.Song.Rhythm.Where(n => !n.IsRest)];
+        Assert.Equal(mine with { Length = sung[1].Length }, sung[1]);
+        Assert.True(sung[1].IsFixed);
+        Assert.Equal(0.26, map.SecondsAt(sung[0].Start + sung[0].Slide), 3); // the others take the aligner's times
+        Assert.Contains("Kept the 1 syllable you fixed", vm.Workspace.Status);
+    }
+
+    [Fact]
+    public async Task Doubtful_syllables_are_marked_and_N_steps_through_them()
+    {
+        var (vm, aligner) = await OpenAsync(Song("ain't hard to-day tell\nnext line here", writeVerse1: true), 0.26, 0.76, 1.17, 1.5, 3.0);
+        aligner.Doubtful = [false, true, false, false, true];
+
+        await vm.Workspace.AlignVerseCommand.ExecuteAsync(null);
+
+        Assert.Contains("2 look doubtful", vm.Workspace.Status);
+        var cells = vm.Syllables.Cells;
+        int[] doubtful = [.. cells.Where(c => c.Note.IsDoubtful).Select(c => c.Index)];
+        Assert.Equal(["hard", "tell"], doubtful.Select(i => cells[i].Syllable!.Text));
+
+        vm.Syllables.SelectDoubtful(1);
+        Assert.Equal(doubtful[0], vm.Syllables.Selection!.Value.First);
+        vm.Syllables.SelectDoubtful(1);
+        Assert.Equal(doubtful[1], vm.Syllables.Selection!.Value.First);
+        vm.Syllables.SelectDoubtful(1); // wraps around
+        Assert.Equal(doubtful[0], vm.Syllables.Selection!.Value.First);
     }
 }

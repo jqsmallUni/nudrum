@@ -66,6 +66,15 @@ public class DesktopVocalAlignerTests
 
         Assert.Equal((1, 3), (result.FirstLine, result.LastLine));
         Assert.Equal([10.5, null, 11.25], result.Starts);
+        Assert.Null(result.Doubtful);
+    }
+
+    [Fact]
+    public void Doubtful_syllables_are_read_when_the_script_gives_them()
+    {
+        var result = DesktopVocalAligner.Parse("""{"first": 0, "last": 0, "starts": [0.5, 0.9], "doubtful": [false, true]}""", offsetSeconds: 0);
+
+        Assert.Equal([false, true], result.Doubtful!);
     }
 
     [Fact]

@@ -27,8 +27,9 @@ public sealed class VerseAlignmentPlan
     public const int ExtraLines = 4;
 
     private VerseAlignmentPlan(List<List<List<string>>> lines, List<List<SyllableId>> syllables, int verseFirstLine,
-        IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines, bool isFresh)
+        IReadOnlyList<int> firstLines, IReadOnlyList<int> lastLines, bool isFresh, IReadOnlyList<RhythmNote?> fixedNotes)
     {
+        FixedNotes = fixedNotes;
         Lines = lines;
         LineSyllables = syllables;
         VerseFirstLine = verseFirstLine;
@@ -51,6 +52,31 @@ public sealed class VerseAlignmentPlan
     public IReadOnlyList<int> LastLines { get; }
 
     public bool IsFresh { get; }
+
+    /// <summary>
+    /// For each of the verse's syllables in order, the note the user fixed it with (null where they didn't). Empty for a
+    /// fresh verse, whose syllables aren't settled yet.
+    /// </summary>
+    public IReadOnlyList<RhythmNote?> FixedNotes { get; }
+
+    /// <summary>
+    /// The fixed syllables as the aligner takes them: line (in <see cref="Lines"/>), syllable within the line, and when
+    /// it's sung (seconds in the mix's time).
+    /// </summary>
+    public IReadOnlyList<(int Line, int Syllable, double Seconds)> Anchors(TempoMap map)
+    {
+        var anchors = new List<(int, int, double)>();
+        int k = 0;
+        for (int line = VerseFirstLine; line < LineSyllables.Count; line++)
+        {
+            for (int s = 0; s < LineSyllables[line].Count; s++, k++)
+            {
+                if (k < FixedNotes.Count && FixedNotes[k] is { } note)
+                    anchors.Add((line, s, map.SecondsAt(note.Start + note.Slide)));
+            }
+        }
+        return anchors;
+    }
 
     /// <summary>The plan for <paramref name="verse"/>, or null when every syllable is already in earlier verses.</summary>
     public static VerseAlignmentPlan? Build(Project project, Section verse)
@@ -125,19 +151,22 @@ public sealed class VerseAlignmentPlan
         }
 
         int shift = firstOffered;
+        RhythmNote?[] fixedNotes = fresh ? [] : [.. inVerse.Take(keepCount).Select(n => n.IsFixed ? n : null)];
         return new VerseAlignmentPlan(lines, syllables, verseFirst - shift,
             [.. Enumerable.Range(firstOffered, verseFirst - firstOffered + 1).Select(i => i - shift)],
-            [.. lastLines.Select(i => i - shift)], fresh);
+            [.. lastLines.Select(i => i - shift)], fresh, fixedNotes);
     }
 
     /// <summary>
     /// The verse's syllables and their times from the aligner's answer: the syllables of the verse's lines among the
     /// chosen ones (lines before the verse were only context).
     /// </summary>
-    public (IReadOnlyList<SyllableId> Syllables, IReadOnlyList<double?> Starts) VerseTimes(int firstLine, int lastLine, IReadOnlyList<double?> starts)
+    public (IReadOnlyList<SyllableId> Syllables, IReadOnlyList<double?> Starts, IReadOnlyList<bool> Doubtful) VerseTimes(int firstLine, int lastLine,
+        IReadOnlyList<double?> starts, IReadOnlyList<bool>? doubtful = null)
     {
         var ids = new List<SyllableId>();
         var times = new List<double?>();
+        var unsure = new List<bool>();
         int k = 0;
         for (int line = firstLine; line <= lastLine; line++)
         {
@@ -147,11 +176,12 @@ public sealed class VerseAlignmentPlan
                 {
                     ids.Add(id);
                     times.Add(k < starts.Count ? starts[k] : null);
+                    unsure.Add(doubtful is not null && k < doubtful.Count && doubtful[k]);
                 }
                 k++;
             }
         }
-        return (ids, times);
+        return (ids, times, unsure);
     }
 
     // The starting rhythm: one sung note per bar, a whole bar long (cut at the verse's ends), on the grid.
