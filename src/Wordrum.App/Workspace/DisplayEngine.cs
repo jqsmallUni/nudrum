@@ -15,7 +15,7 @@ namespace Wordrum.App.Workspace;
 public sealed class DisplayEngine : IDisposable
 {
     private const ChangeScope DisplayScopes =
-        ChangeScope.TempoMap | ChangeScope.Sections | ChangeScope.Lyrics | ChangeScope.Rhymes | ChangeScope.Layout | ChangeScope.Look;
+        ChangeScope.TempoMap | ChangeScope.Sections | ChangeScope.Lyrics | ChangeScope.Rhymes | ChangeScope.Drums | ChangeScope.Layout | ChangeScope.Look;
 
     private readonly ProjectWorkspace workspace;
     private readonly IBackgroundRunner runner;

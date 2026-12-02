@@ -32,7 +32,8 @@ public sealed record CompiledScene(
     TempoMap TempoMap,
     BeatLineStyle? BeatLines = null,
     RulerStyle? Ruler = null,
-    ImmutableArray<RowEntry> Entries = default)
+    ImmutableArray<RowEntry> Entries = default,
+    DrumTrack? Drums = null)
 {
     /// <summary>
     /// The row the beat ruler (and the beat lines) read at a moment: the row of the syllable that most recently began
@@ -106,6 +107,7 @@ public readonly record struct SyllableTiming(SyllableId Id, double LeadInStart, 
 /// </summary>
 /// <param name="IndexInSection">The row's number within its section, from 0 (what a pinned row refers to).</param>
 /// <param name="StartBeat">The row's first beat (song beats), at grid x <paramref name="StartX"/>.</param>
+/// <param name="Width">How many beats the row holds, from <paramref name="StartBeat"/>.</param>
 public sealed record CompiledRow(
     int Index,
     SectionId Section,
@@ -116,8 +118,12 @@ public sealed record CompiledRow(
     ImmutableArray<int> Runs,
     ImmutableArray<int> Bands,
     double StartBeat = 0,
-    double StartX = 0)
+    double StartX = 0,
+    double Width = 0)
 {
+    /// <summary>Whether the row holds song beat <paramref name="beat"/> (its last beat's end belongs to the next row).</summary>
+    public bool Holds(double beat) => beat >= StartBeat - 1e-9 && beat < StartBeat + Width - 1e-9;
+
     /// <summary>The grid x at which this row shows song beat <paramref name="beat"/>.</summary>
     public double XOf(double beat) => StartX + (beat - StartBeat);
 
@@ -165,3 +171,33 @@ public sealed record RhymeBand(int Run, RhymeGroupId Group, SKRect Rect, SKColor
 
 /// <summary>Something the layout couldn't do well, shown to the user.</summary>
 public sealed record LayoutIssue(string Message, WordId? Word = null, SectionId? Section = null);
+
+/// <summary>
+/// The drum overlay's hits, in time order, with each voice's symbol already resolved. <see cref="LongestLifetime"/> (in
+/// seconds) lets a frame find the symbols still on screen with one range lookup. <see cref="TextSize"/> is the lyrics'
+/// base font size in canvas units, the unit symbols are sized and placed in.
+/// </summary>
+public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime, float TextSize)
+{
+    /// <summary>Index of the first event at or after <paramref name="seconds"/>.</summary>
+    public int FirstAtOrAfter(double seconds)
+    {
+        int lo = 0, hi = Events.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (Events[mid].Seconds < seconds)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        return lo;
+    }
+}
+
+/// <summary>
+/// One drum hit in the overlay: when it plays and when its symbol is gone (<see cref="EndSeconds"/>), the hit's song
+/// beat (where it goes across, on the row holding that beat), its velocity, its voice's symbol and colour, and how
+/// many rows the user moved it from its default row (<see cref="RowShift"/>).
+/// </summary>
+public readonly record struct DrumEvent(double Seconds, double EndSeconds, double Beat, DrumHitId Hit, DrumVoiceId Voice, float Velocity, DrumSymbol Symbol, SKColor Colour, int RowShift = 0);

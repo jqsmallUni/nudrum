@@ -108,7 +108,46 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
                     ParseColour(lines.BarColour, new SKColor(0xF0, 0xEE, 0xE7, 0x66)), (float)lines.BarThickness)
                 : null,
             plan.Ruler is { } ruler ? RulerStyleOf(c, ruler) : null,
-            RowEntries(c));
+            RowEntries(c),
+            BuildDrums(c));
+    }
+
+    /// <summary>
+    /// 6. The drum overlay: the hits whose voices are drawn, in time order, each with its voice's symbol (its own or its
+    /// default) and colour (the symbol's own or the voice's), and when it's gone (its lifetime is in beats).
+    /// </summary>
+    private static DrumTrack? BuildDrums(CompileContext c)
+    {
+        Drums drums = c.Song.Drums;
+        DrumOverlay overlay = c.Vis.Look.DrumOverlay;
+        if (!overlay.Visible || drums.Hits.IsDefaultOrEmpty || drums.Kit.IsDefaultOrEmpty || !c.Tempo.HasGrid)
+            return null;
+
+        var voices = new Dictionary<DrumVoiceId, (DrumSymbol Symbol, SKColor Colour)>();
+        foreach (DrumVoice voice in drums.Kit)
+        {
+            DrumSymbol symbol = overlay.SymbolFor(voice, drums.Kit);
+            if (symbol.Shape == DrumSymbolShape.None || symbol.LifetimeBeats <= 0 || symbol.Size <= 0)
+                continue;
+            voices[voice.Id] = (symbol, ParseColour(symbol.Colour ?? voice.Colour, SKColors.White));
+        }
+
+        var events = ImmutableArray.CreateBuilder<DrumEvent>();
+        var moved = c.Vis.Layout.DrumRows ?? ImmutableDictionary<DrumHitId, int>.Empty;
+        double longest = 0;
+        foreach (DrumHit hit in drums.Hits)
+        {
+            if (!voices.TryGetValue(hit.VoiceId, out var look) || hit.Velocity <= 0)
+                continue;
+            double start = c.Tempo.SecondsAt(hit.At), end = c.Tempo.SecondsAtBeat(hit.At.Beats + look.Symbol.LifetimeBeats);
+            events.Add(new DrumEvent(start, end, hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Symbol, look.Colour, moved.GetValueOrDefault(hit.Id)));
+            longest = Math.Max(longest, end - start);
+        }
+        if (events.Count == 0)
+            return null;
+        events.Sort((a, b) => a.Seconds.CompareTo(b.Seconds));
+        float textSize = (float)Math.Max(1, StyleResolver.Style(c.Vis.Look.Typography, null).Size * c.Height);
+        return new DrumTrack(events.ToImmutable(), longest, textSize);
     }
 
     /// <summary>
@@ -476,6 +515,6 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         public List<int> Bands { get; } = [];
 
         public CompiledRow Build() => new(
-            row.Index, row.Section, row.IndexInSection, baselineY, row.ActiveFrom, row.HiddenFrom, [.. Runs], [.. Bands], row.StartBeat, row.StartX);
+            row.Index, row.Section, row.IndexInSection, baselineY, row.ActiveFrom, row.HiddenFrom, [.. Runs], [.. Bands], row.StartBeat, row.StartX, row.Width);
     }
 }

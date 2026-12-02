@@ -16,12 +16,15 @@ public enum AppPage
     Drums,
     Lyrics,
     Placement,
-    DrumEffects,
+    DrumOverlay,
     Background,
     Export,
     Settings,
     Debug
 }
+
+/// <summary>The Drums page: the timeline with a lane per drum voice, and the kit, grid and selection inspector.</summary>
+public sealed record DrumsPage(BeatGridViewModel Timeline, Wordrum.App.Stages.Drums.DrumsViewModel Drums);
 
 /// <summary>A transcription page that isn't built yet: the full-screen timeline plus an inspector explaining what's coming.</summary>
 public sealed record TranscribePage(string Title, string Coming, BeatGridViewModel Timeline);
@@ -31,7 +34,7 @@ public enum VisualiseMode
 {
     Lyrics,
     Placement,
-    DrumEffects,
+    DrumOverlay,
     Background,
     Export
 }
@@ -49,13 +52,14 @@ public sealed record VisualisePage(
     DisplaySettingsViewModel Settings,
     ExportViewModel Export,
     VerseSelectionViewModel Selected,
-    StylesViewModel Styles)
+    StylesViewModel Styles,
+    DrumOverlayViewModel DrumOverlay)
 {
     public bool IsExport => Mode == VisualiseMode.Export;
     public bool IsLyrics => Mode == VisualiseMode.Lyrics;
     public bool IsPlacement => Mode == VisualiseMode.Placement;
     public bool IsBackground => Mode == VisualiseMode.Background;
-    public bool IsDrumEffects => Mode == VisualiseMode.DrumEffects;
+    public bool IsDrumOverlay => Mode == VisualiseMode.DrumOverlay;
 }
 
 public sealed class DebugPage;

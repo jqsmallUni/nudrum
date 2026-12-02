@@ -35,6 +35,9 @@ public sealed class FrameDescription
 
     /// <summary>Beat lines across the whole height, drawn first (behind everything else).</summary>
     public List<LineItem> Lines { get; } = [];
+
+    /// <summary>The drum overlay's symbols, drawn over the text and under the beat ruler (the drums layer).</summary>
+    public List<SymbolItem> Symbols { get; } = [];
     public List<BandItem> Bands { get; } = [];
     public List<GlyphItem> Glyphs { get; } = [];
 
@@ -45,6 +48,13 @@ public sealed class FrameDescription
     public List<BandItem> Overlays { get; } = [];
     public List<HitRegion> Hits { get; } = [];
 }
+
+/// <summary>
+/// One drum symbol, in canvas units: <see cref="Size"/> is its height (a dot's diameter, a square's side, a diamond's or
+/// star's point to point). An outline is drawn instead of a fill when <see cref="Outline"/> is set, and with
+/// <see cref="Invert"/> it's a difference blend, inverting what's behind it.
+/// </summary>
+public readonly record struct SymbolItem(DrumSymbolShape Shape, SKPoint Centre, float Size, bool Outline, SKColor Colour, float Alpha, bool Invert, DrumHitId Hit = default);
 
 /// <summary>A vertical line from the top of the canvas to the bottom.</summary>
 public readonly record struct LineItem(float X, SKColor Colour, float Thickness);

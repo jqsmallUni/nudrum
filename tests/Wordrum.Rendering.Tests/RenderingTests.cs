@@ -140,6 +140,35 @@ public class FrameEvaluatorTests : IDisposable
     }
 
     [Fact]
+    public void Drum_symbols_sit_on_their_beat_against_its_row_and_move_with_it()
+    {
+        CompiledScene lyrics = Compile();
+        GlyphRun round = lyrics.Runs[4];                                           // "round", on row 2
+        double onset = lyrics.Timing[round.Timing].Onset;
+        CompiledScene scene = Compile(p =>
+        {
+            p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
+            Wordrum.Core.Time.Tick at = p.Song.TempoMap.TickAt(onset);
+            p = Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[0].Id, at).Apply(p);   // kick
+            return Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[1].Id, at).Apply(p); // snare
+        });
+
+        // Once in place (after the entrance) and later, with the display moved on: always on the syllable's beat, the
+        // kick 0.45 text sizes below its baseline and the snare 1.25 above.
+        foreach (double seconds in (double[])[onset + 0.5 * Beat, onset + 2.9 * Beat])
+        {
+            FrameDescription frame = FrameEvaluator.Evaluate(scene, seconds);
+            GlyphItem glyph = frame.Glyphs.Single(g => g.Syllable == round.Syllable);
+            SymbolItem kick = frame.Symbols.Single(s => s.Shape == DrumSymbolShape.Square);
+            SymbolItem snare = frame.Symbols.Single(s => s.Shape == DrumSymbolShape.Diamond);
+            Assert.All([kick, snare], s => Assert.Equal(glyph.X, s.Centre.X, 2));
+            Assert.Equal(glyph.Y + 0.45f * scene.Drums!.TextSize, kick.Centre.Y, 2);
+            Assert.Equal(glyph.Y - 1.25f * scene.Drums!.TextSize, snare.Centre.Y, 2);
+        }
+        Assert.Empty(FrameEvaluator.Evaluate(scene, onset + 4.01 * Beat).Symbols); // gone after four beats
+    }
+
+    [Fact]
     public void The_active_row_sits_at_its_height_and_older_rows_move_up()
     {
         CompiledScene scene = Compile();
@@ -333,4 +362,23 @@ public class FrameEvaluatorTests : IDisposable
     }
 
     public void Dispose() => compiler.Dispose();
+
+    [Fact]
+    public void A_drum_symbol_moved_a_row_earlier_shows_its_beat_further_right_on_that_row()
+    {
+        Wordrum.Core.Time.Tick at = Wordrum.Core.Time.Tick.FromBeats(4);         // row 1's first beat
+        Project With(Project p, int rows)
+        {
+            p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
+            p = Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[1].Id, at).Apply(p);
+            return Wordrum.Core.Editing.DrumCommands.MoveHitRows([p.Song.Drums.Hits[0].Id], rows).Apply(p);
+        }
+        CompiledScene left = Compile(p => With(p, 0)), right = Compile(p => With(p, -1));
+        double seconds = left.TempoMap.SecondsAt(at) + Beat;
+
+        SymbolItem start = FrameEvaluator.Evaluate(left, seconds).Symbols.Single();
+        SymbolItem end = FrameEvaluator.Evaluate(right, seconds).Symbols.Single();
+        Assert.Equal(start.Centre.X + 4 * 240, end.Centre.X, 2);                // the end of the row before: 4 beats right
+        Assert.Equal(start.Centre.Y - right.RowSpacing, end.Centre.Y, 2);       // and a row up
+    }
 }

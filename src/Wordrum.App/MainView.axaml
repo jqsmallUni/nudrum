@@ -41,6 +41,7 @@
   <UserControl.DataTemplates>
     <DataTemplate DataType="beatgrid:BeatGridViewModel"><shell:BeatMapPage /></DataTemplate>
     <DataTemplate DataType="shell:TranscribePage"><shell:TranscribePageView /></DataTemplate>
+    <DataTemplate DataType="shell:DrumsPage"><shell:DrumsPageView /></DataTemplate>
     <DataTemplate DataType="syllables:SyllablesViewModel"><syllables:SyllablesPageView /></DataTemplate>
     <DataTemplate DataType="shell:VisualisePage"><shell:VisualisePageView /></DataTemplate>
     <DataTemplate DataType="stages:ProjectStageViewModel"><stages:ProjectView /></DataTemplate>
@@ -154,10 +155,10 @@
               <TextBlock Classes="navlabel" Text="Placement" />
             </StackPanel>
           </RadioButton>
-          <RadioButton Classes="nav" GroupName="Pages" ToolTip.Tip="Drum effects" AutomationProperties.Name="Drum effects" IsChecked="{Binding CurrentPage, Converter={x:Static shell:PageEqualsConverter.Instance}, ConverterParameter={x:Static shell:AppPage.DrumEffects}}">
+          <RadioButton Classes="nav" GroupName="Pages" ToolTip.Tip="Drum overlay" AutomationProperties.Name="Drum overlay" IsChecked="{Binding CurrentPage, Converter={x:Static shell:PageEqualsConverter.Instance}, ConverterParameter={x:Static shell:AppPage.DrumOverlay}}">
             <StackPanel Orientation="Horizontal" Spacing="12">
               <controls:LucideIcon Data="{StaticResource Icon.Sparkles}" Width="20" Height="20" />
-              <TextBlock Classes="navlabel" Text="Drum effects" />
+              <TextBlock Classes="navlabel" Text="Drum overlay" />
             </StackPanel>
           </RadioButton>
           <RadioButton Classes="nav" GroupName="Pages" ToolTip.Tip="Background" AutomationProperties.Name="Background" IsChecked="{Binding CurrentPage, Converter={x:Static shell:PageEqualsConverter.Instance}, ConverterParameter={x:Static shell:AppPage.Background}}">

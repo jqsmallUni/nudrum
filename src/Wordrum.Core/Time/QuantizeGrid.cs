@@ -31,6 +31,15 @@ public readonly record struct QuantizeGrid(GridDivision Division, double Swing =
 
     public long SwingDelayTicks => (long)Math.Round(Math.Clamp(Swing, 0, 1) * StepTicks / 2);
 
+    /// <summary>The grid position at or before a tick: the start of the grid step the tick is in.</summary>
+    public Tick Floor(Tick tick)
+    {
+        long pair = 2 * StepTicks;
+        long pairStart = tick.Value >= 0 ? tick.Value / pair * pair : -((-tick.Value + pair - 1) / pair) * pair;
+        long offBeat = pairStart + StepTicks + SwingDelayTicks;
+        return new Tick(tick.Value >= offBeat ? offBeat : pairStart);
+    }
+
     /// <summary>The nearest grid position; ties go to the earlier one.</summary>
     public Tick Quantize(Tick tick)
     {

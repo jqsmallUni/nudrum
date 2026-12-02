@@ -35,4 +35,17 @@ public class QuantizeGridTests
     {
         Assert.Equal(step, new QuantizeGrid(division).StepTicks);
     }
+
+    [Fact]
+    public void Floor_is_the_start_of_the_step_a_tick_is_in_with_swing()
+    {
+        var straight = new QuantizeGrid(GridDivision.Eighth);
+        Assert.Equal(480, straight.Floor(new Tick(959)).Value);
+        Assert.Equal(960, straight.Floor(new Tick(960)).Value);
+        Assert.Equal(-480, straight.Floor(new Tick(-1)).Value);
+
+        var swung = new QuantizeGrid(GridDivision.Eighth, 1);          // the off-beat moves to 720
+        Assert.Equal(0, swung.Floor(new Tick(700)).Value);
+        Assert.Equal(720, swung.Floor(new Tick(721)).Value);
+    }
 }

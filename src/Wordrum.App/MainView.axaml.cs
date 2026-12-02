@@ -112,7 +112,19 @@ public partial class MainView : UserControl, IWorkspaceUi
 
     private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
-        if (viewModel is null || e.KeyModifiers != KeyModifiers.None || IsTyping())
+        if (viewModel is null || IsTyping())
+            return;
+
+        // Copy and paste drum hits; pasting puts them at the playhead, on the grid step it's in.
+        if (e.KeyModifiers == KeyModifiers.Control && viewModel.CurrentPage == AppPage.Drums && !IsInList())
+        {
+            if (e.Key == Key.C)
+                e.Handled = viewModel.Drums.CopySelection();
+            else if (e.Key == Key.V)
+                e.Handled = viewModel.Drums.Paste();
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None)
             return;
 
         switch (e.Key)
@@ -125,9 +137,17 @@ public partial class MainView : UserControl, IWorkspaceUi
                 viewModel.Workspace.Transport.TogglePlay();
                 e.Handled = true;
                 break;
+            // On the Drum overlay page, Left and Right move the selected drum symbols to the row after or before.
+            case Key.Left or Key.Right when viewModel.CurrentPage == AppPage.DrumOverlay && viewModel.DrumOverlay.HasSelectedHits && !IsInList():
+                e.Handled = viewModel.DrumOverlay.MoveRows(e.Key == Key.Right ? -1 : +1);
+                break;
             // On the display pages, the arrow keys move the selected words up or down a row (like the Up/Down buttons).
             case Key.Up or Key.Down when viewModel.CurrentPageViewModel is VisualisePage && !IsInList():
                 e.Handled = viewModel.Selected.MoveByKey(e.Key == Key.Up ? -1 : +1);
+                break;
+            case Key.Delete or Key.Back when viewModel.CurrentPage == AppPage.Drums && viewModel.Drums.HasSelection:
+                viewModel.Drums.DeleteSelection();
+                e.Handled = true;
                 break;
             case Key.T when viewModel.CurrentPage == AppPage.BeatMap:
                 viewModel.BeatGrid.Tap();

@@ -25,6 +25,25 @@ public class ProjectSerializerTests
     }
 
     [Fact]
+    public void Drum_symbols_are_saved_per_voice_and_old_files_get_the_defaults()
+    {
+        Project project = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(Project.CreateNew("Song"));
+        DrumVoiceId kick = project.Song.Drums.Kit[0].Id;
+        project = Wordrum.Core.Editing.DrumCommands.SetSymbol(kick, s => s with { Shape = DrumSymbolShape.Star, LifetimeBeats = 6 }).Apply(project);
+
+        string json = ProjectSerializer.Serialize(project);
+        DrumSymbol loaded = ProjectSerializer.Deserialize(json).Visualisation.Look.DrumOverlay.Symbols[kick];
+        Assert.Equal((DrumSymbolShape.Star, 6.0), (loaded.Shape, loaded.LifetimeBeats));
+        Assert.Contains("\"star\"", json, StringComparison.OrdinalIgnoreCase);
+
+        JsonObject root = JsonNode.Parse(json)!.AsObject();
+        root["project"]!["visualisation"]!["look"]!.AsObject().Remove("drumOverlay");
+        DrumOverlay missing = ProjectSerializer.Deserialize(root.ToJsonString()).Visualisation.Look.DrumOverlay;
+        Assert.True(missing.Visible);
+        Assert.Empty(missing.Symbols);
+    }
+
+    [Fact]
     public void Json_uses_plain_numbers_for_ids_and_ticks_and_names_for_enums()
     {
         JsonObject root = JsonNode.Parse(ProjectSerializer.Serialize(SampleProject()))!.AsObject();

@@ -4,6 +4,7 @@
              xmlns:controls="clr-namespace:Wordrum.App.Controls"
              xmlns:visualise="clr-namespace:Wordrum.App.Stages.Visualise"
              xmlns:timeline="clr-namespace:Wordrum.App.Controls.Timeline"
+             xmlns:export="clr-namespace:Wordrum.App.Stages.Export"
              x:Class="Wordrum.App.Shell.VisualisePageView"
              x:DataType="shell:VisualisePage"
              x:CompileBindings="True">
@@ -23,7 +24,7 @@
           </Grid>
           <!-- Draws the canvas scaled to fit, letterboxed, at the playhead's time. -->
           <controls:DisplayPreview Grid.Row="1" Engine="{Binding Display}" Selection="{Binding Selected.Selection}"
-                                   Mode="{Binding Mode}" Notes="{Binding Selected}" />
+                                   Mode="{Binding Mode}" Notes="{Binding Selected}" DrumOverlay="{Binding DrumOverlay}" />
           <TextBlock Grid.Row="1" IsVisible="{Binding !Settings.HasProject}" Classes="label"
                      HorizontalAlignment="Center" VerticalAlignment="Center"
                      Text="Create or open a project, then import a verse to see it here." />
@@ -419,7 +420,7 @@
           <!-- ============ Export ============ -->
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsExport}">
             <Expander.Header><TextBlock Classes="strong" Text="Video" /></Expander.Header>
-            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Export.CanEdit}">
+            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Export.CanEdit}">
               <TextBlock Classes="label" Text="Range" VerticalAlignment="Center" />
               <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Ranges}" SelectedItem="{Binding Export.SelectedRange}" />
               <TextBlock Grid.Row="1" Classes="label" Text="Start (s)" VerticalAlignment="Center" />
@@ -435,6 +436,11 @@
               <ComboBox Grid.Row="6" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Export.Formats}" SelectedItem="{Binding Export.SelectedFormat}" />
               <TextBlock Grid.Row="7" Classes="label" Text="Audio" VerticalAlignment="Center" />
               <CheckBox Grid.Row="7" Grid.Column="1" IsChecked="{Binding Export.IncludeAudio}" IsEnabled="{Binding Export.HasAudio}" Content="Include the song" />
+              <TextBlock Grid.Row="8" Classes="label" Text="Layer" VerticalAlignment="Center"
+                         ToolTip.Tip="Export the lyrics and the drum effects separately to combine them in another editor" />
+              <ComboBox Grid.Row="8" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static export:ExportViewModel.Layers}" SelectedItem="{Binding Export.Layer}" />
+              <CheckBox Grid.Row="9" Grid.Column="1" IsChecked="{Binding Export.TransparentBackground}" IsVisible="{Binding Export.CanBeTransparent}" Content="Transparent background" />
+              <TextBlock Grid.Row="10" Grid.Column="1" Classes="caption" TextWrapping="Wrap" Text="{Binding Export.BackgroundText}" />
             </Grid>
           </Expander>
 
@@ -450,8 +456,101 @@
             </StackPanel>
           </Expander>
 
+          <!-- ============ Drum overlay ============ -->
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumOverlay}">
+            <Expander.Header><TextBlock Classes="strong" Text="Drums" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasProject}">
+              <CheckBox IsChecked="{Binding DrumOverlay.OverlayVisible}" Content="Show the drum overlay" />
+              <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding DrumOverlay.KitText}"
+                         IsVisible="{Binding DrumOverlay.KitText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <Grid ColumnDefinitions="118,*" IsVisible="{Binding DrumOverlay.HasKit}">
+                <TextBlock Classes="label" Text="Voice" VerticalAlignment="Center" ToolTip.Tip="The drum sound whose symbol to edit" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding DrumOverlay.Voices}" SelectedItem="{Binding DrumOverlay.SelectedVoice}" />
+              </Grid>
+              <Button Content="Edit hits on the Drums page" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.OpenDrumsPageCommand}"
+                      ToolTip.Tip="Add voices and place, move or copy their hits" />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumOverlay}">
+            <Expander.Header><TextBlock Classes="strong" Text="Selected symbols" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasProject}">
+              <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding DrumOverlay.SelectedHitsText}" />
+              <Grid ColumnDefinitions="118,*" IsEnabled="{Binding DrumOverlay.HasSelectedHits}">
+                <TextBlock Classes="label" Text="Apply to" VerticalAlignment="Center"
+                           ToolTip.Tip="The same hit means the same drum at the same place in its row (say, the snare on the row's last beat)" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DrumOverlayViewModel.MoveScopes}" SelectedItem="{Binding DrumOverlay.MoveScope}" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="4" IsEnabled="{Binding DrumOverlay.HasSelectedHits}">
+                <Button Content="◀ Move left" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.MoveLeftCommand}"
+                        ToolTip.Tip="Show on the row after, where the beat sits further left (Left arrow)" />
+                <Button Grid.Column="1" Content="Move right ▶" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.MoveRightCommand}"
+                        ToolTip.Tip="Show on the row before, where the beat sits further right (Right arrow)" />
+                <Button Grid.Column="2" Content="↺" Padding="0" Width="28" HorizontalContentAlignment="Center" Command="{Binding DrumOverlay.ResetRowsCommand}"
+                        ToolTip.Tip="Back to their default rows" />
+              </Grid>
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumOverlay}">
+            <Expander.Header><TextBlock Classes="strong" Text="Symbol" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasVoice}">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                <TextBlock Classes="label" Text="Symbol" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DrumOverlayViewModel.Shapes}" SelectedItem="{Binding DrumOverlay.Shape}" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Colour" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
+                           ToolTip.Tip="The voice's colour unless you pick another" />
+                <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="{Binding DrumOverlay.IsShown}">
+                  <controls:ColourField Value="{Binding DrumOverlay.Colour}" />
+                  <Button Grid.Column="1" Content="↺" Padding="0" Width="28" HorizontalContentAlignment="Center"
+                          Command="{Binding DrumOverlay.UseVoiceColourCommand}" IsVisible="{Binding DrumOverlay.HasOwnColour}" ToolTip.Tip="Use the voice's colour" />
+                </Grid>
+                <CheckBox Grid.Row="2" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" IsChecked="{Binding DrumOverlay.Outline}" Content="Outline only" />
+                <CheckBox Grid.Row="3" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" IsChecked="{Binding DrumOverlay.Invert}" Content="Invert what's behind it"
+                          ToolTip.Tip="A difference blend: light over dark, dark over the words. Best with white." />
+                <TextBlock Grid.Row="4" Classes="label" Text="Size (%)" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
+                           ToolTip.Tip="The symbol's height, in percent of the lyrics' text size" />
+                <NumericUpDown Grid.Row="4" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" Value="{Binding DrumOverlay.SizePercent}" Minimum="1" Maximum="400" Increment="2" FormatString="0.#" />
+                <TextBlock Grid.Row="5" Classes="label" Text="Y (%)" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
+                           ToolTip.Tip="How far below the words' baseline, in percent of the text size (negative is above). Across, a symbol is always at its hit's beat." />
+                <NumericUpDown Grid.Row="5" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" Value="{Binding DrumOverlay.YPercent}" Minimum="-500" Maximum="500" Increment="5" FormatString="0.#" />
+              </Grid>
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumOverlay}">
+            <Expander.Header><TextBlock Classes="strong" Text="Animation" /></Expander.Header>
+            <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasVoice}" IsVisible="{Binding DrumOverlay.IsShown}">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                <TextBlock Classes="label" Text="Lifetime (beats)" VerticalAlignment="Center"
+                           ToolTip.Tip="How long a symbol stays after its hit; it fades out over the last quarter" />
+                <NumericUpDown Grid.Column="1" Value="{Binding DrumOverlay.LifetimeBeats}" Minimum="0.25" Maximum="64" Increment="0.5" FormatString="0.##" />
+                <TextBlock Grid.Row="1" Classes="label" Text="In velocity ↑ (%)" VerticalAlignment="Center"
+                           ToolTip.Tip="How fast it's rising as it comes in, in percent of the text size per beat (negative: falling). It slows to a stop in its place." />
+                <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding DrumOverlay.InVelocityYPercent}" Minimum="-2000" Maximum="2000" Increment="20" FormatString="0.#" />
+                <TextBlock Grid.Row="2" Classes="label" Text="In velocity → (%)" VerticalAlignment="Center"
+                           ToolTip.Tip="How fast it's moving right as it comes in, in percent of the text size per beat (negative: moving left)" />
+                <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding DrumOverlay.InVelocityXPercent}" Minimum="-2000" Maximum="2000" Increment="20" FormatString="0.#" />
+                <TextBlock Grid.Row="3" Classes="label" Text="In time (beats)" VerticalAlignment="Center"
+                           ToolTip.Tip="How long it takes to come to a stop in its place" />
+                <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding DrumOverlay.InBeats}" Minimum="0" Maximum="8" Increment="0.125" FormatString="0.###" />
+                <TextBlock Grid.Row="4" Classes="label" Text="Pop (%)" VerticalAlignment="Center"
+                           ToolTip.Tip="How much it swells as its hit plays, settling back in a moment" />
+                <NumericUpDown Grid.Row="4" Grid.Column="1" Value="{Binding DrumOverlay.PopPercent}" Minimum="0" Maximum="400" Increment="10" FormatString="0" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Button Content="Same for all voices" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.CopyAnimationToAllCommand}"
+                        ToolTip.Tip="Give every voice this animation; each keeps its own symbol, colour, size and height" />
+                <Button Grid.Column="1" Content="Reset voice" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.ResetCommand}" IsEnabled="{Binding DrumOverlay.HasOwnSymbol}"
+                        ToolTip.Tip="Back to this voice's default symbol and animation" />
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Each symbol sits at its hit's beat on the row of words holding that beat, and moves with the words. Play or scrub the timeline to preview." />
+            </StackPanel>
+          </Expander>
+
           <!-- ============ Coming next, per mode ============ -->
-          <Expander Classes="fold" IsExpanded="{Binding IsDrumEffects}">
+          <Expander Classes="fold" IsExpanded="False">
             <Expander.Header>
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBlock Classes="strong" Text="Coming later" />
