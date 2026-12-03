@@ -76,7 +76,7 @@ public static class DrumCommands
             : project);
 
     /// <summary>
-    /// Gives every other voice this voice's animation (lifetime, entrance and pop), keeping each voice's own symbol,
+    /// Gives every other voice this voice's animation (lifetime, entrance, pop, spin and leaving with the row), keeping each voice's own symbol,
     /// colour, size and height so the voices stay told apart.
     /// </summary>
     public static IEditCommand CopyAnimationToAll(DrumVoiceId from) => new EditCommand(
@@ -98,7 +98,9 @@ public static class DrumCommands
                     InVelocityX = model.InVelocityX,
                     InVelocityY = model.InVelocityY,
                     InBeats = model.InBeats,
-                    Pop = model.Pop
+                    Pop = model.Pop,
+                    SpinDegrees = model.SpinDegrees,
+                    FadeWithRow = model.FadeWithRow
                 });
             }
             return WithOverlay(project, o => o with { Symbols = symbols });

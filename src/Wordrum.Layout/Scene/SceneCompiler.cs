@@ -134,13 +134,15 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
 
         var events = ImmutableArray.CreateBuilder<DrumEvent>();
         var moved = c.Vis.Layout.DrumRows ?? ImmutableDictionary<DrumHitId, int>.Empty;
+        Func<double, SKColor?> wordColour = WordColours(c);
         double longest = 0;
         foreach (DrumHit hit in drums.Hits)
         {
             if (!voices.TryGetValue(hit.VoiceId, out var look) || hit.Velocity <= 0)
                 continue;
             double start = c.Tempo.SecondsAt(hit.At), end = c.Tempo.SecondsAtBeat(hit.At.Beats + look.Symbol.LifetimeBeats);
-            events.Add(new DrumEvent(start, end, hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Symbol, look.Colour, moved.GetValueOrDefault(hit.Id)));
+            events.Add(new DrumEvent(start, end, hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Symbol, look.Colour, moved.GetValueOrDefault(hit.Id),
+                look.Symbol.WordColour ? wordColour(start) : null));
             longest = Math.Max(longest, end - start);
         }
         if (events.Count == 0)
@@ -148,6 +150,44 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         events.Sort((a, b) => a.Seconds.CompareTo(b.Seconds));
         float textSize = (float)Math.Max(1, StyleResolver.Style(c.Vis.Look.Typography, null).Size * c.Height);
         return new DrumTrack(events.ToImmutable(), longest, textSize);
+    }
+
+    /// <summary>
+    /// The colour of the word being sung at a moment: the syllable that started most recently (on its chosen row), if
+    /// it's still sounding or ended less than half a beat ago. Its rhyme colour when it's in a shown rhyme, else its
+    /// text colour; null with no word.
+    /// </summary>
+    private static Func<double, SKColor?> WordColours(CompileContext c)
+    {
+        var rhyme = new Dictionary<int, SKColor>();
+        foreach (RhymeBand band in c.Bands)
+            rhyme.TryAdd(band.Run, band.Colour);
+        var sung = c.Runs.Where(run => run.IsPrimary)
+            .Select(run => (Timing: c.Timing[run.Timing], Colour: rhyme.TryGetValue(run.Index, out SKColor colour) ? colour : run.Fill))
+            .OrderBy(s => s.Timing.Onset)
+            .ToArray();
+        return seconds =>
+        {
+            int lo = 0, hi = sung.Length - 1, found = -1;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (sung[mid].Timing.Onset <= seconds + 0.02)
+                {
+                    found = mid;
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+            if (found < 0)
+                return null;
+            SyllableTiming t = sung[found].Timing;
+            double halfBeat = 30 / Math.Max(1, c.Tempo.BpmAt(c.Tempo.TickAt(t.Onset)));
+            return seconds <= t.End + halfBeat ? sung[found].Colour : null;
+        };
     }
 
     /// <summary>
@@ -181,7 +221,10 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
             ParseColour(ruler.Playhead, new SKColor(0xF5, 0x9E, 0x0B)),
             face.GetTypeface(500, 100),
             face.GetTypeface(650, 100),
-            ruler.BarNumbers);
+            ruler.BarNumbers,
+            ruler.Look,
+            ruler.SyllableMarks,
+            (float)Math.Max(1, StyleResolver.Style(c.Vis.Look.Typography, null).Size * c.Height));
     }
 
     /// <summary>

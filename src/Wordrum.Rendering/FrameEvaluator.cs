@@ -41,7 +41,8 @@ public static class FrameEvaluator
         CompiledRow lineRow = scene.Rows[Math.Clamp(scene.RulerRowAt(seconds, (int)Math.Round(scroll)), 0, last)];
         // Each bar's downbeat (the 1) gets the bolder bar line, when there is one. Lines are drawn only within the
         // camera's own width, never in its padding.
-        if (scene.BeatLines is { Spacing: > 0 } lines && (lines.Thickness > 0 || lines.BarThickness > 0))
+        bool grid = scene.Ruler is { Look: RulerLook.Grid };
+        if (!grid && scene.BeatLines is { Spacing: > 0 } lines && (lines.Thickness > 0 || lines.BarThickness > 0))
         {
             double coreStart = camera.X + scene.Camera.CoreLeft, coreEnd = coreStart + scene.Camera.CoreWidth;
             double firstBeat = Math.Ceiling(lineRow.BeatAt(coreStart) / lines.Spacing - 1e-9) * lines.Spacing;
@@ -55,7 +56,13 @@ public static class FrameEvaluator
         }
 
         if (scene.Ruler is { } rulerStyle)
-            frame.Ruler = BuildRuler(scene, rulerStyle, lineRow, seconds, shiftX);
+        {
+            if (grid)
+                frame.Grid = BuildGrid(scene, rulerStyle, lineRow, seconds, shiftX, lineRow.BaselineY + shiftY);
+            else
+                frame.Ruler = BuildRuler(scene, rulerStyle, lineRow, seconds, shiftX);
+        }
+        bool rhymeText = display.RhymeLook == RhymeLook.Text;
 
         var runVisuals = new Dictionary<int, (float Alpha, float RevealRight)>();
         int oldest = Math.Max(0, lower - history);
@@ -74,6 +81,13 @@ public static class FrameEvaluator
             float baseline = row.BaselineY + shiftY;
             if (baseline < -spacing * 2 || baseline > scene.Height + spacing * 2)
                 continue;
+            Dictionary<int, SKColor>? rhymeColours = null;
+            if (rhymeText)
+            {
+                rhymeColours = [];
+                foreach (int b in row.Bands)
+                    rhymeColours.TryAdd(scene.Bands[b].Run, scene.Bands[b].Colour);
+            }
 
             foreach (int r in row.Runs)
             {
@@ -124,7 +138,8 @@ public static class FrameEvaluator
 
                 var pivot = new SKPoint(x + text.AdvanceWidth / 2, baseline);
                 frame.Slots.Add(new SlotItem(run.Syllable, x, baseline, scene.BeatWidth, run.IsPrimary));
-                frame.Glyphs.Add(new GlyphItem(run.Syllable, blob, x, baseline, look.Fill, alpha, visual.Scale, pivot, clip, visual.WidthScale));
+                SKColor fill = rhymeColours is not null && rhymeColours.TryGetValue(r, out SKColor rhyme) ? rhyme : look.Fill;
+                frame.Glyphs.Add(new GlyphItem(run.Syllable, blob, x, baseline, fill, alpha, visual.Scale, pivot, clip, visual.WidthScale));
                 SKRect hit = new(x + ink.Left, baseline + ink.Top, x + ink.Left + (ink.Right - ink.Left) * visual.WidthScale, baseline + ink.Bottom);
                 frame.Hits.Add(new HitRegion(run.Syllable, Scale(hit, visual.Scale, pivot)));
                 if (visual.WidthScale < 1)
@@ -132,7 +147,7 @@ public static class FrameEvaluator
                 runVisuals[r] = (alpha, visual.Reveal < 1 || visual.Typed is not null || visual.WidthScale < 1 ? right : float.PositiveInfinity);
             }
 
-            foreach (int b in row.Bands)
+            foreach (int b in rhymeText ? [] : row.Bands)
             {
                 RhymeBand band = scene.Bands[b];
                 if (!runVisuals.TryGetValue(band.Run, out var shown))
@@ -204,6 +219,80 @@ public static class FrameEvaluator
                 ruler.Playhead = new PlayheadItem(x, strip.Top, strip.Bottom, 2 * s, 12 * s, 8 * s, style.Playhead);
         }
         return ruler;
+    }
+
+    /// <summary>One kind of grid line, in text sizes from the active row's baseline (negative is up), after the designs.</summary>
+    private readonly record struct GridLevel(float Top, float Bottom, float Width, float Alpha, float Fade);
+
+    private static readonly GridLevel DownbeatLine = new(-1.47f, 1.11f, 0.028f, 0.571f, 0.237f);
+    private static readonly GridLevel BeatLine = new(-1.17f, 0.81f, 0.014f, 0.238f, 0.155f);
+    private static readonly GridLevel EighthLine = new(-1.0f, 0.64f, 0.014f, 0.14f, 0.085f);
+    private static readonly GridLevel SixteenthLine = new(-0.94f, 0.58f, 0.014f, 0.084f, 0.055f);
+    private static readonly SKColor GridColour = new(0xE5, 0xE8, 0xED);
+
+    /// <summary>The narrowest gap between grid lines, in canvas units, below which a finer subdivision is left out.</summary>
+    private const float MinimumGridGap = 6;
+
+    /// <summary>
+    /// The grid ruler for one frame, read through the active row, after the drum hit animation designs: a faded line at
+    /// every beat, 8th and 16th the screen shows (finer ones left out when they'd crowd), stretched up behind the words
+    /// and fading out at both ends, bars brightest and longest; each beat's number below the words (the downbeat in the
+    /// accent colour); and below the words a mark for each syllable on the row that has been sung, stressed ones bright
+    /// and tall. Marks spring up (squashed to 10% tall, past full, then settled) and slide in from the left as their
+    /// syllable starts. Sizes are in text sizes.
+    /// </summary>
+    private static GridFrame BuildGrid(CompiledScene scene, RulerStyle style, CompiledRow row, double seconds, float shiftX, float baseline)
+    {
+        var grid = new GridFrame();
+        float em = style.TextSize, bw = scene.BeatWidth;
+        if (bw <= 0)
+            return grid;
+        TempoMap tempo = scene.TempoMap;
+        float XOf(double beat) => (float)(row.XOf(beat) * bw) + shiftX;
+
+        int split = bw / 4 >= MinimumGridGap ? 4 : bw / 2 >= MinimumGridGap ? 2 : 1;
+        double first = Math.Ceiling(row.BeatAt(-shiftX / bw) * split) / split, last = row.BeatAt((scene.Width - shiftX) / bw);
+        for (double beat = first; beat <= last + 1e-9; beat += 1.0 / split)
+        {
+            if (tempo.HasGrid && (beat < 0 || beat >= tempo.TotalBeats))
+                continue;
+            double whole = Math.Round(beat);
+            bool onBeat = Math.Abs(beat - whole) < 1e-6, onEighth = Math.Abs(beat * 2 - Math.Round(beat * 2)) < 1e-6;
+            BarPosition where = tempo.BarAt(Tick.FromBeats(whole));
+            bool downbeat = onBeat && where.BeatInBar == 0;
+            GridLevel level = downbeat ? DownbeatLine : onBeat ? BeatLine : onEighth ? EighthLine : SixteenthLine;
+            float x = XOf(beat);
+            grid.Lines.Add(new GridLineItem(x, baseline + level.Top * em, baseline + level.Bottom * em, Math.Max(1, level.Width * em),
+                GridColour.WithAlpha((byte)(255 * level.Alpha)), level.Fade));
+            if (!onBeat)
+                continue;
+            string text = downbeat
+                ? (style.BarNumbers ? where.Bar.ToString(CultureInfo.InvariantCulture) : "1")
+                : (where.BeatInBar + 1).ToString(CultureInfo.InvariantCulture);
+            grid.Labels.Add(downbeat
+                ? new LabelItem(text, x + 0.07f * em, baseline + 0.65f * em, 0.14f * em, style.Playhead, style.BarLabelFace)
+                : new LabelItem(text, x + 0.07f * em, baseline + 0.65f * em, 0.125f * em, style.BeatLabel.WithAlpha((byte)(style.BeatLabel.Alpha * 0.7f)), style.LabelFace));
+        }
+
+        if (style.Marks == SyllableMark.None)
+            return grid;
+        foreach (int r in row.Runs)
+        {
+            GlyphRun run = scene.Runs[r];
+            double age = seconds - scene.Timing[run.Timing].Onset;
+            if (age < 0)
+                continue;
+            ReadOnlySpan<(double, double)> spring = [(0, 0.1), (0.05, 1.2), (0.12, 1)];
+            ReadOnlySpan<(double, double)> slide = [(0, -0.083), (0.05, 0.014), (0.12, 0)];
+            float tall = (float)DrumSymbols.Keyframes(spring, age);
+            float x = run.X + shiftX + (float)DrumSymbols.Keyframes(slide, age) * em, y = baseline + 0.35f * em;
+            SKColor colour = run.Stressed ? style.Stressed : style.Unstressed;
+            grid.Marks.Add(style.Marks == SyllableMark.Diamond
+                ? new MarkItem(SyllableMark.Diamond, x, y, (run.Stressed ? 0.11f : 0.08f) * em, (run.Stressed ? 0.11f : 0.08f) * em * tall,
+                    run.Stressed ? SKColors.White : colour, 1, run.Stressed ? 0.35f : 0, 0.042f * em)
+                : new MarkItem(SyllableMark.Tick, x, y, (run.Stressed ? 0.056f : 0.042f) * em, (run.Stressed ? 0.26f : 0.14f) * em * tall, colour, 1, 0, 0));
+        }
+        return grid;
     }
 
     /// <summary>Whether a song beat is the first beat of its bar (a whole beat only).</summary>

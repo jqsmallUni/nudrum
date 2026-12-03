@@ -116,6 +116,15 @@ public sealed record BeatRulerSettings
     public bool Visible { get; set; } = true;
 
     /// <summary>
+    /// How the ruler looks: a grid of faded beat lines behind the active row with the syllables marked below the
+    /// words (the default), or the original strip along the bottom of the screen.
+    /// </summary>
+    public RulerLook Look { get; set; } = RulerLook.Grid;
+
+    /// <summary>With the grid: how each syllable is marked below the words.</summary>
+    public SyllableMark SyllableMarks { get; set; } = SyllableMark.Tick;
+
+    /// <summary>
     /// What a bar's downbeat is labelled with: the bar's number (true) or "1", its place in the bar like the other
     /// beats (false).
     /// </summary>
@@ -140,6 +149,41 @@ public sealed record BeatRulerSettings
     public string Stressed { get; set; } = "#E6E8EC";
     public string Unstressed { get; set; } = "#6B7280";
     public string Playhead { get; set; } = "#F59E0B";
+}
+
+public enum RulerLook
+{
+    /// <summary>
+    /// Faded lines at every beat, 8th and 16th of the active row, stretched up behind the words and fading out at
+    /// both ends; beat numbers and the syllables' marks below the words.
+    /// </summary>
+    Grid,
+
+    /// <summary>A strip along the bottom of the screen with the beats, the syllables and the playhead.</summary>
+    Strip
+}
+
+/// <summary>How the grid ruler marks each syllable, below the words: stressed ones bright and tall, the rest short and grey.</summary>
+public enum SyllableMark
+{
+    /// <summary>A rounded upright tick.</summary>
+    Tick,
+
+    /// <summary>A small diamond; stressed ones glow.</summary>
+    Diamond,
+
+    /// <summary>No marks.</summary>
+    None
+}
+
+/// <summary>How rhyme colours show on the words.</summary>
+public enum RhymeLook
+{
+    /// <summary>A block of the rhyme's colour behind the words (its highlight mode decides the block's shape).</summary>
+    Blocks,
+
+    /// <summary>The words themselves in the rhyme's colour.</summary>
+    Text
 }
 
 /// <summary>One row layout of the standard regime, used for <see cref="Repeat"/> rows in a row.</summary>
@@ -240,6 +284,9 @@ public sealed record LyricDisplay
     /// Transcriber's View mode. Rows are still chosen from the grid.
     /// </summary>
     public bool ShowSlide { get; set; }
+
+    /// <summary>Whether rhymes show as blocks of colour behind the words or as coloured words.</summary>
+    public RhymeLook RhymeLook { get; set; } = RhymeLook.Blocks;
 
     /// <summary>Space every rhyme highlight gets around its text, as a fraction of the canvas height.</summary>
     public double RhymePadding { get; set; } = 0.003;

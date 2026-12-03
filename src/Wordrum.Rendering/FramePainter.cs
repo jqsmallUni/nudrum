@@ -43,6 +43,9 @@ public static class FramePainter
 
             if (options.Lyrics)
             {
+                if (frame.Grid is { } grid)
+                    PaintGrid(canvas, grid, paint);
+
                 if (frame.Lines.Count > 0)
                 {
                     paint.Style = SKPaintStyle.Stroke;
@@ -117,71 +120,170 @@ public static class FramePainter
         return matrix;
     }
 
-    /// <summary>The drum overlay: each symbol filled or outlined, inverting what's behind it where it asks to.</summary>
+    /// <summary>
+    /// The drum overlay. Each symbol is drawn turned by its rotation, filled or outlined, with its glow (a blurred copy
+    /// behind it) and its own blur; one that inverts is drawn into a layer that's blended onto the frame by difference,
+    /// glow and all, as the designs do.
+    /// </summary>
     private static void PaintSymbols(SKCanvas canvas, List<SymbolItem> symbols, SKPaint paint)
     {
         foreach (SymbolItem symbol in symbols)
         {
             if (symbol.Alpha <= 0.002f || symbol.Size <= 0 || symbol.Shape == DrumSymbolShape.None)
                 continue;
-            float half = symbol.Size / 2, x = symbol.Centre.X, y = symbol.Centre.Y;
-            paint.Color = symbol.Colour.WithAlpha((byte)Math.Clamp(symbol.Colour.Alpha * symbol.Alpha, 0, 255));
-            paint.BlendMode = symbol.Invert ? SKBlendMode.Difference : SKBlendMode.SrcOver;
-            paint.Style = symbol.Outline ? SKPaintStyle.Stroke : SKPaintStyle.Fill;
-            paint.StrokeWidth = Math.Max(1, symbol.Size * 0.11f);
-            paint.StrokeJoin = SKStrokeJoin.Miter;
-            // An outline is drawn inside the symbol's size, so outlined and filled symbols are the same size.
-            float inset = symbol.Outline ? paint.StrokeWidth / 2 : 0;
-            switch (symbol.Shape)
+            int save = canvas.Save();
+            if (symbol.Invert)
             {
-                case DrumSymbolShape.Dot:
-                    canvas.DrawCircle(x, y, half - inset, paint);
-                    break;
-                case DrumSymbolShape.Square:
-                {
-                    float side = half * 0.85f - inset; // a square looks bigger than a dot or diamond of the same height
-                    canvas.DrawRect(new SKRect(x - side, y - side, x + side, y + side), paint);
-                    break;
-                }
-                case DrumSymbolShape.Diamond:
-                {
-                    float r = half - inset * 1.41f;
-                    using var path = new SKPath();
-                    path.MoveTo(x, y - r);
-                    path.LineTo(x + r, y);
-                    path.LineTo(x, y + r);
-                    path.LineTo(x - r, y);
-                    path.Close();
-                    canvas.DrawPath(path, paint);
-                    break;
-                }
-                case DrumSymbolShape.Star:
-                {
-                    float outer = half - inset * 1.5f, inner = outer * 0.45f;
-                    using var path = new SKPath();
-                    for (int k = 0; k < 10; k++)
-                    {
-                        float r = k % 2 == 0 ? outer : inner, angle = -MathF.PI / 2 + k * MathF.PI / 5;
-                        float px = x + r * MathF.Cos(angle), py = y + r * MathF.Sin(angle);
-                        if (k == 0)
-                            path.MoveTo(px, py);
-                        else
-                            path.LineTo(px, py);
-                    }
-                    path.Close();
-                    canvas.DrawPath(path, paint);
-                    break;
-                }
-                case DrumSymbolShape.Line:
-                {
-                    float w = Math.Max(1.5f, symbol.Size * 0.16f) / 2;
-                    canvas.DrawRect(new SKRect(x - w + inset, y - half + inset, x + w - inset, y + half - inset), paint);
-                    break;
-                }
+                float reach = symbol.Size + symbol.GlowRadius * 3;
+                using var blend = new SKPaint { BlendMode = SKBlendMode.Difference };
+                canvas.SaveLayer(new SKRect(symbol.Centre.X - reach, symbol.Centre.Y - reach, symbol.Centre.X + reach, symbol.Centre.Y + reach), blend);
+            }
+            if (symbol.Rotation != 0)
+                canvas.RotateDegrees(symbol.Rotation, symbol.Centre.X, symbol.Centre.Y);
+
+            using SKPath path = SymbolPath(symbol, out float stroke);
+            paint.StrokeWidth = stroke;
+            paint.StrokeJoin = SKStrokeJoin.Miter;
+            paint.Style = symbol.Outline ? SKPaintStyle.Stroke : SKPaintStyle.Fill;
+            if (symbol.Glow > 0 && symbol.GlowRadius > 0)
+            {
+                using var glow = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, symbol.GlowRadius);
+                paint.MaskFilter = glow;
+                paint.Color = symbol.Colour.WithAlpha((byte)Math.Clamp(symbol.Colour.Alpha * symbol.Alpha * symbol.Glow, 0, 255));
+                canvas.DrawPath(path, paint);
+                paint.MaskFilter = null;
+            }
+            using SKMaskFilter? soft = symbol.Blur > 0.05f ? SKMaskFilter.CreateBlur(SKBlurStyle.Normal, symbol.Blur) : null;
+            paint.MaskFilter = soft;
+            paint.Color = symbol.Colour.WithAlpha((byte)Math.Clamp(symbol.Colour.Alpha * symbol.Alpha, 0, 255));
+            canvas.DrawPath(path, paint);
+            paint.MaskFilter = null;
+            canvas.RestoreToCount(save);
+        }
+        paint.Style = SKPaintStyle.Fill;
+    }
+
+    /// <summary>
+    /// A symbol's outline, centred on it, upright. An outline is drawn inside the symbol's size (so outlined and filled
+    /// symbols are the same size); <paramref name="stroke"/> is its width.
+    /// </summary>
+    private static SKPath SymbolPath(SymbolItem symbol, out float stroke)
+    {
+        float half = symbol.Size / 2, x = symbol.Centre.X, y = symbol.Centre.Y;
+        stroke = Math.Max(1, symbol.Size * 0.11f);
+        float inset = symbol.Outline ? stroke / 2 : 0;
+        var path = new SKPath();
+        switch (symbol.Shape)
+        {
+            case DrumSymbolShape.Dot:
+                path.AddCircle(x, y, half - inset);
+                break;
+            case DrumSymbolShape.Square:
+            {
+                float side = half * 0.85f - inset; // a square looks bigger than a dot or diamond of the same height
+                path.AddRect(new SKRect(x - side, y - side, x + side, y + side));
+                break;
+            }
+            case DrumSymbolShape.Diamond:
+            {
+                float r = half - inset * 1.41f;
+                path.MoveTo(x, y - r);
+                path.LineTo(x + r, y);
+                path.LineTo(x, y + r);
+                path.LineTo(x - r, y);
+                path.Close();
+                break;
+            }
+            case DrumSymbolShape.Star:
+                AddStar(path, x, y, half - inset * 1.5f, 0.45f, 5, -MathF.PI / 2);
+                break;
+            case DrumSymbolShape.Cog:
+                // Eight points, the notches at 60% of the radius, and a hole of a quarter of it, after the designs' snare.
+                AddStar(path, x, y, half - inset * 1.5f, 0.6f, 8, 0);
+                path.AddCircle(x, y, half * 0.25f, SKPathDirection.CounterClockwise);
+                path.FillType = SKPathFillType.EvenOdd;
+                break;
+            case DrumSymbolShape.Line:
+            {
+                // A tick 0.235 as wide as it's tall, its ends rounded, like the designs' hi-hats.
+                float w = Math.Max(1.5f, symbol.Size * 0.235f) / 2;
+                path.AddRoundRect(new SKRect(x - w + inset, y - half + inset, x + w - inset, y + half - inset), w, w);
+                break;
             }
         }
-        paint.BlendMode = SKBlendMode.SrcOver;
-        paint.Style = SKPaintStyle.Fill;
+        return path;
+    }
+
+    /// <summary>A star of <paramref name="points"/> points, its notches at <paramref name="inner"/> of its radius.</summary>
+    private static void AddStar(SKPath path, float x, float y, float outer, float inner, int points, float start)
+    {
+        for (int k = 0; k < points * 2; k++)
+        {
+            float r = k % 2 == 0 ? outer : outer * inner, angle = start + k * MathF.PI / points;
+            float px = x + r * MathF.Cos(angle), py = y + r * MathF.Sin(angle);
+            if (k == 0)
+                path.MoveTo(px, py);
+            else
+                path.LineTo(px, py);
+        }
+        path.Close();
+    }
+
+    /// <summary>
+    /// The grid ruler, behind the text: each line a vertical gradient, clear at both ends; the syllables' marks (ticks,
+    /// or diamonds that may glow); and the beat numbers.
+    /// </summary>
+    private static void PaintGrid(SKCanvas canvas, GridFrame grid, SKPaint paint)
+    {
+        foreach (GridLineItem line in grid.Lines)
+        {
+            if (line.Bottom <= line.Top)
+                continue;
+            float fade = Math.Clamp(line.Fade, 0, 0.5f);
+            using var shader = SKShader.CreateLinearGradient(new SKPoint(line.X, line.Top), new SKPoint(line.X, line.Bottom),
+                [line.Colour.WithAlpha(0), line.Colour, line.Colour, line.Colour.WithAlpha(0)], [0, fade, 1 - fade, 1], SKShaderTileMode.Clamp);
+            paint.Shader = shader;
+            canvas.DrawRect(new SKRect(line.X - line.Width / 2, line.Top, line.X + line.Width / 2, line.Bottom), paint);
+            paint.Shader = null;
+        }
+
+        foreach (MarkItem mark in grid.Marks)
+        {
+            if (mark.Alpha <= 0.002f || mark.Height <= 0)
+                continue;
+            using var path = new SKPath();
+            float w = mark.Width / 2, h = mark.Height / 2;
+            if (mark.Shape == SyllableMark.Diamond)
+            {
+                path.MoveTo(mark.X, mark.Y - h);
+                path.LineTo(mark.X + w, mark.Y);
+                path.LineTo(mark.X, mark.Y + h);
+                path.LineTo(mark.X - w, mark.Y);
+                path.Close();
+            }
+            else
+            {
+                float radius = Math.Min(w, h);
+                path.AddRoundRect(new SKRect(mark.X - w, mark.Y - h, mark.X + w, mark.Y + h), radius, radius);
+            }
+            if (mark.Glow > 0 && mark.GlowRadius > 0)
+            {
+                using var glow = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, mark.GlowRadius);
+                paint.MaskFilter = glow;
+                paint.Color = mark.Colour.WithAlpha((byte)Math.Clamp(mark.Colour.Alpha * mark.Alpha * mark.Glow, 0, 255));
+                canvas.DrawPath(path, paint);
+                paint.MaskFilter = null;
+            }
+            paint.Color = mark.Colour.WithAlpha((byte)Math.Clamp(mark.Colour.Alpha * mark.Alpha, 0, 255));
+            canvas.DrawPath(path, paint);
+        }
+
+        foreach (LabelItem label in grid.Labels)
+        {
+            using var font = new SKFont(label.Typeface, label.Size);
+            paint.Color = label.Colour;
+            canvas.DrawText(label.Text, label.X, label.Y, font, paint);
+        }
     }
 
     /// <summary>The beat ruler: its rounded strip, the ticks and numbers clipped to it, and the playhead with its cap.</summary>

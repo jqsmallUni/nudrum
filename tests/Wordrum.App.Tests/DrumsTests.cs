@@ -135,8 +135,8 @@ public class DrumsTests
 
         Assert.Equal(["Kick", "Snare", "Hi-hat"], overlay.Voices.Select(v => v.Name));
         Assert.Equal("Kick", overlay.SelectedVoice!.Name);                  // the first voice is picked
-        Assert.Equal(DrumSymbolShape.Square, overlay.Shape.Value);           // a kick's default
-        Assert.Equal(45, overlay.YPercent);                                  // below the words
+        Assert.Equal(DrumSymbolShape.Dot, overlay.Shape.Value);              // a kick's default
+        Assert.Equal(4, overlay.YPercent);                                   // on the baseline
         Assert.False(overlay.HasOwnSymbol);
 
         overlay.SelectedVoice = overlay.Voices[1];
@@ -145,11 +145,11 @@ public class DrumsTests
         overlay.InVelocityXPercent = -50;
         DrumSymbol snare = vm.Workspace.Project!.Visualisation.Look.DrumOverlay.Symbols[overlay.Voices[1].Id];
         Assert.Equal((DrumSymbolShape.Star, 2.0, -0.5), (snare.Shape, snare.LifetimeBeats, snare.InVelocityX));
-        Assert.True(snare.Outline);                                          // the snare's default outline is kept
-        Assert.Equal(overlay.Voices[1].Colour, overlay.Colour);              // the voice's colour until one is picked
+        Assert.True(snare.Invert && snare.Glow > 0);                         // the snare's default look is kept
+        Assert.Equal("#FFFFFF", overlay.Colour);                           // the snare's default colour, from the designs
 
         vm.Workspace.Undo();
-        Assert.Equal(0, overlay.InVelocityXPercent);
+        Assert.Equal(113, overlay.InVelocityXPercent);                       // back to the default
         Assert.Equal("Snare", overlay.SelectedVoice!.Name);                 // the pick survives edits
 
         overlay.OpenDrumsPageCommand.Execute(null);
