@@ -145,19 +145,27 @@ public static class FramePainter
             paint.StrokeWidth = stroke;
             paint.StrokeJoin = SKStrokeJoin.Miter;
             paint.Style = symbol.Outline ? SKPaintStyle.Stroke : SKPaintStyle.Fill;
+            // Glow and blur work as Figma's do: the drawn shape is blurred as a picture (a layer with a Gaussian image
+            // filter), not by its outline, so thin shapes such as hi-hat ticks soften instead of vanishing (the GPU's
+            // outline blur drops thin rounded shapes). Figma's blur value is twice the Gaussian's deviation.
+            SKRect bounds = SKRect.Create(symbol.Centre.X - symbol.Size * 2, symbol.Centre.Y - symbol.Size * 2, symbol.Size * 4, symbol.Size * 4);
+            bounds.Inflate(symbol.GlowRadius * 3 + symbol.Blur * 2, symbol.GlowRadius * 3 + symbol.Blur * 2);
             if (symbol.Glow > 0 && symbol.GlowRadius > 0)
             {
-                using var glow = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, symbol.GlowRadius);
-                paint.MaskFilter = glow;
+                using var glowFilter = SKImageFilter.CreateBlur(symbol.GlowRadius, symbol.GlowRadius);
+                using var glowLayer = new SKPaint { ImageFilter = glowFilter };
+                canvas.SaveLayer(bounds, glowLayer);
                 paint.Color = symbol.Colour.WithAlpha((byte)Math.Clamp(symbol.Colour.Alpha * symbol.Alpha * symbol.Glow, 0, 255));
                 canvas.DrawPath(path, paint);
-                paint.MaskFilter = null;
+                canvas.Restore();
             }
-            using SKMaskFilter? soft = symbol.Blur > 0.05f ? SKMaskFilter.CreateBlur(SKBlurStyle.Normal, symbol.Blur) : null;
-            paint.MaskFilter = soft;
+            float sigma = symbol.Blur / 2;
+            using SKImageFilter? softFilter = sigma > 0.01f ? SKImageFilter.CreateBlur(sigma, sigma) : null;
+            using var softLayer = new SKPaint { ImageFilter = softFilter };
+            if (softFilter is not null)
+                canvas.SaveLayer(bounds, softLayer);
             paint.Color = symbol.Colour.WithAlpha((byte)Math.Clamp(symbol.Colour.Alpha * symbol.Alpha, 0, 255));
             canvas.DrawPath(path, paint);
-            paint.MaskFilter = null;
             canvas.RestoreToCount(save);
         }
         paint.Style = SKPaintStyle.Fill;

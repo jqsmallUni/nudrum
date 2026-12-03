@@ -525,7 +525,7 @@
                            ToolTip.Tip="How far the glow spreads, in percent of the text size" />
                 <NumericUpDown Grid.Row="9" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" Value="{Binding DrumOverlay.GlowRadiusPercent}" Minimum="0" Maximum="100" Increment="0.5" FormatString="0.##" />
                 <TextBlock Grid.Row="10" Classes="label" Text="Blur (%)" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
-                           ToolTip.Tip="How soft the symbol's edges are, in percent of the text size" />
+                           ToolTip.Tip="How blurred the symbol is, in percent of the text size, measured as Figma's layer blur is" />
                 <NumericUpDown Grid.Row="10" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" Value="{Binding DrumOverlay.BlurPercent}" Minimum="0" Maximum="50" Increment="0.1" FormatString="0.##" />
                 <CheckBox Grid.Row="3" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" IsChecked="{Binding DrumOverlay.Invert}" Content="Invert what's behind it"
                           ToolTip.Tip="A difference blend: light over dark, dark over the words. Best with white." />

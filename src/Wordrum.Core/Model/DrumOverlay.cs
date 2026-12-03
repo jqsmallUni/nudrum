@@ -87,7 +87,10 @@ public sealed record DrumSymbol
     /// <summary>How far the glow spreads, in text sizes.</summary>
     public double GlowRadius { get; set; } = 0.042;
 
-    /// <summary>How soft the symbol's own edges are, in text sizes (0: sharp).</summary>
+    /// <summary>
+    /// How blurred the symbol is, in text sizes (0: sharp), as Figma's layer blur measures it: the Gaussian's deviation is
+    /// half this.
+    /// </summary>
     public double Blur { get; set; }
 
     /// <summary>How far it's turned as it comes in, in degrees; it swings a little past upright, then settles.</summary>
@@ -140,19 +143,19 @@ public sealed record DrumSymbol
         DrumKind.Kick => new DrumSymbol
         {
             Shape = DrumSymbolShape.Dot, Colour = "#FFFFFF", Invert = true, Size = 0.14, Y = 0.04,
-            Glow = 0.35, GlowRadius = 0.042, Blur = 0.0056, Pop = 0.5, InVelocityX = 1.13, InVelocityY = 0.65, InBeats = 0.3,
+            Glow = 0.35, GlowRadius = 0.042, Blur = 0.011, Pop = 0.5, InVelocityX = 1.13, InVelocityY = 0.65, InBeats = 0.3,
             FadeWithRow = true, LifetimeBeats = 16
         },
         DrumKind.Snare => new DrumSymbol
         {
             Shape = DrumSymbolShape.Cog, Colour = "#FFFFFF", Invert = true, Size = 0.22, Y = -0.72,
-            Glow = 0.35, GlowRadius = 0.042, Blur = 0.0056, Pop = 0.5, SpinDegrees = -25, InVelocityX = 1.13, InVelocityY = 0.65, InBeats = 0.3,
+            Glow = 0.35, GlowRadius = 0.042, Blur = 0.011, Pop = 0.5, SpinDegrees = -25, InVelocityX = 1.13, InVelocityY = 0.65, InBeats = 0.3,
             FadeWithRow = true, LifetimeBeats = 16
         },
         DrumKind.HiHat => new DrumSymbol
         {
             Shape = DrumSymbolShape.Line, WordColour = true, Colour = "#F3F0EE", Opacity = 0.65, Size = 0.12, Y = -0.67,
-            Glow = 0.25, GlowRadius = 0.042, Blur = 0.003, Pop = 0, InVelocityX = 1.35, InVelocityY = 0.78, InBeats = 0.25,
+            Glow = 0.25, GlowRadius = 0.042, Blur = 0.0056, Pop = 0, InVelocityX = 1.35, InVelocityY = 0.78, InBeats = 0.25,
             FadeWithRow = true, LifetimeBeats = 16
         },
         _ => new DrumSymbol { Shape = DrumSymbolShape.Star, Size = 0.18, Y = 0.3 + 0.3 * Math.Max(0, lane - 3), FadeWithRow = true, LifetimeBeats = 16 }
