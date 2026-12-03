@@ -47,6 +47,20 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     [ObservableProperty]
     private IProjectStorage? storage;
 
+    private readonly MemoryCacheStore sessionCache = new();
+
+    /// <summary>
+    /// The analysis cache (Docs/PLAN.md §7.2): the project's own when it has one, otherwise one that lasts while the
+    /// app runs.
+    /// </summary>
+    public ICacheStore Cache => Storage?.Cache ?? sessionCache;
+
+    /// <summary>The content hash of the stem of this kind, or of the mix when there's no such stem (null if neither).</summary>
+    public string? ContentHashOf(StemKind? kind) =>
+        Session?.Current.Song.Audio is not { } audio ? null
+        : kind is { } k && audio.Stems[k] is { } stem ? stem.ContentHash
+        : audio.ContentHash;
+
     [ObservableProperty]
     private DecodedAudio? audio;
 
@@ -78,9 +92,21 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     {
         this.platform = platform;
         Transport = new Transport(platform.CreateAudioOutput());
+        Transport.Failed += (_, message) => Report(message);
     }
 
     public Transport Transport { get; }
+
+    /// <summary>
+    /// The drum detectors the Drums page offers (Docs/PLAN.md §7): the platform's trained models first (ADTOF on
+    /// desktop), then the built-in one, which works everywhere.
+    /// </summary>
+    public IReadOnlyList<IDrumTranscriber> DrumTranscribers => drumTranscribers ??= [.. platform.DrumTranscribers, new SignalDrumTranscriber()];
+
+    private IReadOnlyList<IDrumTranscriber>? drumTranscribers;
+
+    /// <summary>Runs analysis without freezing the UI (a thread on desktop, chunks between frames in the browser).</summary>
+    public IBackgroundRunner BackgroundRunner => platform.BackgroundRunner;
 
     private readonly Dictionary<StemKind, (string Path, DecodedAudio Audio, PeakPyramid Peaks)> stems = [];
 
@@ -121,27 +147,197 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
 
         IStorageFile file = files[0];
         await RunBusyAsync($"Importing {file.Name}…", async () =>
+            Status = await ImportStemFileAsync(kind, file.OpenReadAsync, file.Name));
+    }
+
+    /// <summary>Copies a stem into the package, decodes it, lines it up with the mix and saves. Returns what happened.</summary>
+    /// <param name="knownOffset">The stem's offset when it is known (a stem separated from the decoded mix: 0); null finds it.</param>
+    private async Task<string> ImportStemFileAsync(StemKind kind, Func<Task<Stream>> open, string fileName, double? knownOffset = null)
+    {
+        string relativePath;
+        await using (Stream source = await open())
+            relativePath = await Storage!.ImportFileAsync(source, fileName, ProjectPackage.AudioFolderName);
+        string hash;
+        await using (Stream copy = await Storage.OpenFileAsync(relativePath))
+            hash = await ContentHash.Sha256Async(copy);
+
+        DecodedAudio decoded = await DecodeAsync(relativePath);
+        DecodedAudio? mix = Audio;
+        (PeakPyramid peaks, double offset) = await platform.BackgroundRunner.RunAsync(_ => ValueTask.FromResult(
+            (PeakPyramid.Build(decoded), knownOffset ?? (mix is null ? 0 : Wordrum.Analysis.Audio.StemAligner.FindOffset(mix, decoded)))));
+
+        stems[kind] = (relativePath, decoded, peaks);
+        Execute(ProjectCommands.SetStem(kind, new StemFile(relativePath, hash, offset), $"Import {kind.ToString().ToLowerInvariant()} stem"));
+        await SaveSnapshotAsync();
+        return $"Imported the {kind.ToString().ToLowerInvariant()} stem {fileName}" + (Math.Abs(offset) < 0.0005
+            ? "; it lines up with the mix."
+            : $"; it was {Math.Abs(offset) * 1000:0} ms {(offset > 0 ? "late" : "early")} against the mix, so it's shifted to line up.");
+    }
+
+    /// <summary>Whether this platform can separate stems itself (Demucs on desktop), and if not, why.</summary>
+    public IStemSeparator? StemSeparator => platform.StemSeparator;
+
+    /// <summary>
+    /// Separates the song into vocal and drum stems with the installed separator (Demucs) and imports both, as if they
+    /// had been picked with Import. Takes a minute or more on a CPU.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task SeparateStemsAsync()
+    {
+        if (Storage is null || Session is null)
+            return;
+        if (platform.StemSeparator is not { } separator)
         {
-            string relativePath;
-            await using (Stream source = await file.OpenReadAsync())
-                relativePath = await Storage.ImportFileAsync(source, file.Name, ProjectPackage.AudioFolderName);
-            string hash;
-            await using (Stream copy = await Storage.OpenFileAsync(relativePath))
-                hash = await ContentHash.Sha256Async(copy);
+            Status = "Stem separation isn't available here. Import stems made by a separator instead.";
+            return;
+        }
+        if (!separator.IsAvailable)
+        {
+            Status = separator.Status;
+            return;
+        }
+        if (!Storage.CanSave)
+        {
+            Status = "Save this verse as a Wordrum project first, then separate its stems.";
+            return;
+        }
+        if (Session.Current.Song.Audio is not { } audio || Audio is not { } decoded)
+        {
+            Status = "Import the song's audio first.";
+            return;
+        }
 
-            DecodedAudio decoded = await DecodeAsync(relativePath);
-            DecodedAudio? mix = Audio;
-            (PeakPyramid peaks, double offset) = await platform.BackgroundRunner.RunAsync(_ => ValueTask.FromResult(
-                (PeakPyramid.Build(decoded), mix is null ? 0 : Wordrum.Analysis.Audio.StemAligner.FindOffset(mix, decoded))));
+        Project project = Session.Current;
+        List<(double Start, double End)> verses = [.. project.Song.Sections
+            .Select(v => (project.Song.TempoMap.SecondsAt(v.Start), project.Song.TempoMap.SecondsAt(v.End)))
+            .Where(v => v.Item2 > v.Item1)];
+        bool versesOnly = SeparateVersesOnly && verses.Count > 0;
 
-            stems[kind] = (relativePath, decoded, peaks);
-            Execute(ProjectCommands.SetStem(kind, new StemFile(relativePath, hash, offset), $"Import {kind.ToString().ToLowerInvariant()} stem"));
-            await SaveSnapshotAsync();
-            Status = $"Imported the {kind.ToString().ToLowerInvariant()} stem {file.Name}" + (Math.Abs(offset) < 0.0005
-                ? "; it lines up with the mix."
-                : $"; it was {Math.Abs(offset) * 1000:0} ms {(offset > 0 ? "late" : "early")} against the mix, so it's shifted to line up.");
+        await RunBusyAsync("Separating stems… (this takes a while)", async () =>
+        {
+            string name = Path.GetFileNameWithoutExtension(audio.Path);
+            var progress = new Progress<double>(p => Status = $"Separating stems… {p:P0}");
+            AudioExcerpt? excerpt = versesOnly ? AudioExcerpt.Build(decoded, verses, VersePaddingSeconds) : null;
+            using (SeparatedStems result = await separator.SeparateAsync(excerpt?.Audio ?? decoded, progress))
+            {
+                // Separated from the decoded mix itself, so they line up exactly: no searching for an offset.
+                Status = "Importing the separated stems…";
+                foreach ((StemKind kind, string path) in new[] { (StemKind.Vocals, result.VocalsPath), (StemKind.Drums, result.DrumsPath) })
+                {
+                    string fileName = $"{name} ({kind.ToString().ToLowerInvariant()}).wav";
+                    if (excerpt is null)
+                    {
+                        await ImportStemFileAsync(kind, () => Task.FromResult<Stream>(File.OpenRead(path)), fileName, knownOffset: 0);
+                        continue;
+                    }
+                    // Put the separated verses back at their times in a stem as long as the song, silent elsewhere.
+                    DecodedAudio separated;
+                    await using (Stream file = File.OpenRead(path))
+                        separated = await platform.AudioDecoder.DecodeAsync(file, path);
+                    DecodedAudio placed = await platform.BackgroundRunner.RunAsync(_ => ValueTask.FromResult(excerpt.PlaceBack(separated)));
+                    var wav = new MemoryStream();
+                    WavWriter.Write(wav, placed, 0, placed.DurationSeconds);
+                    await ImportStemFileAsync(kind, () => Task.FromResult<Stream>(new MemoryStream(wav.ToArray())), fileName, knownOffset: 0);
+                }
+            }
+            Status = excerpt is null
+                ? $"Separated {name} into vocal and drum stems with {separator.Name} and imported both."
+                : $"Separated the {verses.Count} verse{(verses.Count == 1 ? "" : "s")} of {name} ({FormatDuration(excerpt.CoveredSeconds)} of {FormatDuration(decoded.DurationSeconds)}) into vocal and drum stems with {separator.Name}; the stems are silent between verses.";
         });
     }
+
+    /// <summary>Whether this platform can time syllables against the vocal (forced alignment on desktop).</summary>
+    public IVocalAligner? VocalAligner => platform.VocalAligner;
+
+    /// <summary>
+    /// How far before the verse's first beat alignment looks (for pickups), in beats, when the lyrics have lines before
+    /// the verse: those lines are offered as context, so vocals just before the verse (the end of a hook) go on them.
+    /// </summary>
+    public const double AlignLeadBeatsWithContext = 2;
+
+    /// <summary>
+    /// The same when the verse starts the lyrics: with nothing to put earlier vocals on, a short lead-in keeps them out
+    /// of the window. On 27 of the user's verses, ¼ beat here (2 beats with context) cut verses whose first syllables
+    /// came out over 300 ms early from 8 to 5; 6 beats everywhere made it 13.
+    /// </summary>
+    public const double AlignLeadBeatsWithoutContext = 0.25;
+
+    /// <summary>
+    /// Times the syllables of the verse at the playhead (or the first verse) against the vocal stem, or the mix when
+    /// there is none, and rewrites the verse's rhythm from them (<see cref="RhythmCommands.AlignVerse"/>): one undoable
+    /// edit. The verse keeps its syllables; which ones it holds is up to the rhythm, as before.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task AlignVerseAsync()
+    {
+        if (Session is null || Audio is not { } mix)
+        {
+            Status = "Import the song's audio first.";
+            return;
+        }
+        if (platform.VocalAligner is not { IsAvailable: true } aligner)
+        {
+            Status = platform.VocalAligner?.Status ?? "Syllable alignment isn't available here.";
+            return;
+        }
+        Project project = Session.Current;
+        TempoMap map = project.Song.TempoMap;
+        Tick playhead = map.TickAt(Transport.PositionSeconds);
+        Section? verse = project.Song.Sections.FirstOrDefault(s => playhead >= s.Start && playhead < s.End) ?? project.Song.Sections.FirstOrDefault();
+        if (verse is null)
+        {
+            Status = "Mark the verse on the Beat map first: alignment times the syllables of one verse.";
+            return;
+        }
+        if (VerseAlignmentPlan.Build(project, verse) is not { } plan)
+        {
+            Status = $"Every syllable of the lyrics is already in an earlier verse, so {verse.Name} has none to align.";
+            return;
+        }
+
+        LoadedStem? vocals = Stem(StemKind.Vocals);
+        DecodedAudio audio = vocals?.Audio ?? mix;
+        double offset = vocals?.OffsetSeconds ?? 0; // the stem's sound at t + offset is the mix's at t
+        double beat = map.Sections.IsDefaultOrEmpty ? 0.5 : map.Sections[Math.Max(0, map.SectionIndexAtBeat(verse.Start.Beats))].BeatSeconds;
+        double lead = plan.VerseFirstLine > 0 ? AlignLeadBeatsWithContext : AlignLeadBeatsWithoutContext;
+        double from = map.SecondsAt(verse.Start) - lead * beat, to = map.SecondsAt(verse.End) + 0.5 * beat;
+        string name = verse.Name.Length > 0 ? verse.Name : "the verse";
+
+        string what = plan.IsFresh ? "finding which lines it sings" : $"{plan.LineSyllables.Skip(plan.VerseFirstLine).Sum(l => l.Count)} syllables";
+        await RunBusyAsync($"Aligning {name} to the {(vocals is null ? "mix" : "vocal stem")}, {what}… (the first time downloads the speech model)", async () =>
+        {
+            var cache = new AlignmentCache(Cache, ContentHashOf(vocals is null ? null : StemKind.Vocals));
+            AlignmentAnchor[] anchors = [.. plan.Anchors(map).Select(a => new AlignmentAnchor(a.Line, a.Syllable, a.Seconds + offset))];
+            VocalAlignment found = await aligner.AlignAsync(audio, from + offset, to + offset, plan.Lines, plan.FirstLines, plan.LastLines, anchors, cache);
+            var (ids, starts, doubtful) = plan.VerseTimes(found.FirstLine, found.LastLine, found.Starts, found.Doubtful);
+            double?[] mixTimes = [.. starts.Select(t => t - offset)];
+            int missing = mixTimes.Count(t => t is null);
+            int before = RhythmCommands.SyllablesIn(project, verse.Start, verse.End).Count;
+            Execute(RhythmCommands.AlignVerse(verse.Start, verse.End, mixTimes, $"Align {name} to the vocal", plan.FixedNotes, doubtful));
+            string lines = plan.IsFresh ? $" It sings {found.LastLine - plan.VerseFirstLine + 1} lines, ending \"{LineText(plan.Lines[found.LastLine])}\"." : "";
+            string moved = ids.Count == before ? "" : $" It now holds {ids.Count} syllables instead of {before}, so later verses' syllables moved along.";
+            Status = $"Aligned {ids.Count} syllables of {name} to the {(vocals is null ? "mix" : "vocal stem")}."
+                + lines + moved
+                + (anchors.Length > 0 ? $" Kept the {anchors.Length} syllable{(anchors.Length == 1 ? "" : "s")} you fixed." : "")
+                + (doubtful.Count(d => d) is > 0 and var unsure
+                    ? $" {unsure} look{(unsure == 1 ? "s" : "")} doubtful (orange outline; N jumps to the next): check {(unsure == 1 ? "it" : "them")}, fix any that are wrong, and align again."
+                    : "")
+                + (missing > 0 ? $" {missing} had no match and were spread between their neighbours." : "")
+                + " Undo puts the rhythm back." + (vocals is null ? " A vocal stem (Project page, Stems) aligns far better than the mix." : "");
+        });
+    }
+
+    private static string LineText(IReadOnlyList<IReadOnlyList<string>> line) => string.Join(' ', line.Select(w => string.Concat(w)));
+
+    /// <summary>
+    /// When on (the default), Separate with Demucs separates only the verses (each with <see cref="VersePaddingSeconds"/>
+    /// either side), which takes a fraction of the time; the stems are silent elsewhere. Off, or with no verses marked,
+    /// it separates the whole song.
+    /// </summary>
+    [ObservableProperty]
+    private bool separateVersesOnly = true;
+
+    public const double VersePaddingSeconds = 1;
 
     [RelayCommand]
     private void RemoveStem(string kindName)
@@ -360,9 +556,10 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
                 DurationSeconds = decoded.DurationSeconds,
                 SampleRate = decoded.SampleRate
             }));
-            // Start with one beat section covering the song (4/4, 120 BPM), ready to tap or type the real tempo.
+            // Start with one beat section covering the song (4/4, 120 BPM), ready to detect, tap or type the real tempo.
+            // It's a placeholder, so it's automatic: beat detection replaces it.
             if (Session.Current.Song.TempoMap is { HasGrid: false })
-                Execute(TempoMapCommands.Generate(TempoMap.DefaultBpm, 0, decoded.DurationSeconds));
+                Execute(TempoMapCommands.Generate(TempoMap.DefaultBpm, 0, decoded.DurationSeconds, Wordrum.Core.Source.Auto));
             await LoadAudioAsync(decoded);
 
             // The file is already in the package, so save now; otherwise closing without saving leaves the

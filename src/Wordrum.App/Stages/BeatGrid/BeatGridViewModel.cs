@@ -2,11 +2,13 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Wordrum.Analysis.Beats;
 using Wordrum.App.Controls.Timeline;
 using Wordrum.App.Workspace;
 using Wordrum.Audio;
 using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
+using Wordrum.Core.Platform;
 using Wordrum.Core.Time;
 
 namespace Wordrum.App.Stages.BeatGrid;
@@ -41,6 +43,176 @@ public sealed partial class BeatGridViewModel : ObservableObject, ITimelineHost
     }
 
     public ProjectWorkspace Workspace { get; }
+
+    // ---------- Beat detection (Docs/PLAN.md §7) ----------
+
+    // The expensive part of detection, kept so another tempo or downbeat is instant. Belongs to one decoded file.
+    private BeatDetector.BeatAnalysis? beatAnalysis;
+    private DecodedAudio? analysedAudio;
+    private double stemOffsetSeconds;
+    private double detectedBpm;
+    private int downbeatShift;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DetectBeatsCommand))]
+    private bool isDetecting;
+
+    [ObservableProperty]
+    private double detectionProgress;
+
+    /// <summary>What detection found, shown above the beat sections; null before the first run.</summary>
+    [ObservableProperty]
+    private string? detectionSummary;
+
+    [ObservableProperty]
+    private bool hasDetection;
+
+    /// <summary>When on, applying a detected grid leaves manual sections alone and fills only around them.</summary>
+    [ObservableProperty]
+    private bool keepManualSections;
+
+    [ObservableProperty]
+    private bool hasTempoChoices;
+
+    /// <summary>Other tempos the music could be at, as buttons.</summary>
+    public ObservableCollection<TempoChoice> TempoChoices { get; } = [];
+
+    /// <summary>
+    /// Finds the beat grid from the drum stem when there is one, otherwise the mix, and applies it as one undoable edit
+    /// that replaces automatic sections only.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanDetectBeats))]
+    private async Task DetectBeatsAsync()
+    {
+        LoadedStem? drums = Workspace.Stem(StemKind.Drums);
+        DecodedAudio? source = drums?.Audio ?? Workspace.Audio;
+        if (source is null)
+        {
+            Workspace.Report("Import the song's audio first.");
+            return;
+        }
+
+        IsDetecting = true;
+        DetectionProgress = 0;
+        Workspace.Report(drums is null ? "Detecting beats in the mix…" : "Detecting beats in the drum stem…");
+        try
+        {
+            var progress = new Progress<double>(p => DetectionProgress = p);
+            ICacheStore cache = Workspace.Cache;
+            string? hash = Workspace.ContentHashOf(drums is null ? null : StemKind.Drums);
+            BeatDetector.BeatAnalysis analysis = await Workspace.BackgroundRunner.RunAsync(work => BeatDetector.AnalyseAsync(source, work, cache, hash), progress);
+            beatAnalysis = analysis;
+            analysedAudio = source;
+            stemOffsetSeconds = drums?.OffsetSeconds ?? 0;
+            downbeatShift = 0;
+            ApplyDetection(null, "Detect beats");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Workspace.Report($"Beat detection failed: {e.Message}");
+        }
+        finally
+        {
+            IsDetecting = false;
+        }
+    }
+
+    private bool CanDetectBeats() => !IsDetecting;
+
+    [RelayCommand]
+    private void HalfTempo() => ApplyNewTempo(detectedBpm / 2, "Detect beats: half time");
+
+    [RelayCommand]
+    private void DoubleTempo() => ApplyNewTempo(detectedBpm * 2, "Detect beats: double time");
+
+    [RelayCommand]
+    private void UseTempo(TempoChoice choice) => ApplyNewTempo(choice.Bpm, $"Detect beats at {choice.Bpm:0.#} BPM");
+
+    // A downbeat correction made at one tempo means nothing at another, so it starts again from the detected downbeat.
+    private void ApplyNewTempo(double bpm, string name)
+    {
+        downbeatShift = 0;
+        ApplyDetection(bpm, name);
+    }
+
+    /// <summary>Moves every detected downbeat one beat earlier.</summary>
+    [RelayCommand]
+    private void DownbeatEarlier() => ShiftDownbeat(+1);
+
+    /// <summary>Moves every detected downbeat one beat later.</summary>
+    [RelayCommand]
+    private void DownbeatLater() => ShiftDownbeat(-1);
+
+    // The fitted grid's downbeat is beat `phase` of the run, so a later downbeat is a larger phase. Earlier means the
+    // bar line moves back one beat: the previous phase.
+    private void ShiftDownbeat(int beatsEarlier)
+    {
+        downbeatShift -= beatsEarlier;
+        ApplyDetection(detectedBpm, beatsEarlier > 0 ? "Move detected downbeats earlier" : "Move detected downbeats later");
+    }
+
+    /// <summary>Re-runs the cheap part of detection at <paramref name="bpm"/> (the best guess when null) and applies it.</summary>
+    internal void ApplyDetection(double? bpm, string name)
+    {
+        if (beatAnalysis is null || !ReferenceEquals(analysedAudio, Workspace.Stem(StemKind.Drums)?.Audio ?? Workspace.Audio))
+        {
+            ResetDetection();
+            Workspace.Report("The audio changed since beats were detected. Detect them again.");
+            return;
+        }
+        if (bpm is { } wanted && (wanted < TempoEstimator.MinimumBpm || wanted > TempoEstimator.MaximumBpm))
+        {
+            Workspace.Report($"{wanted:0.#} BPM is outside what the beat tracker follows ({TempoEstimator.MinimumBpm:0}–{TempoEstimator.MaximumBpm:0}).");
+            return;
+        }
+
+        int numerator = TempoMap is { HasGrid: true } map ? map.Sections[0].Numerator : Wordrum.Core.Time.TempoMap.DefaultNumerator;
+        BeatGridProposal proposal = BeatDetector.Propose(beatAnalysis, bpm, numerator, downbeatShift);
+        if (proposal.IsEmpty)
+        {
+            DetectionSummary = "No steady beat was found. Try another tempo, or tap the tempo instead.";
+            HasDetection = true;
+            Workspace.Report(DetectionSummary);
+            return;
+        }
+
+        detectedBpm = proposal.Bpm;
+        var sections = proposal.Sections.Select(s => s with { DownbeatSeconds = s.DownbeatSeconds - stemOffsetSeconds }).ToList();
+        int manual = KeepManualSections ? TempoMap?.Sections.Count(s => s.Source == Wordrum.Core.Source.Manual) ?? 0 : 0;
+        bool changed = Execute(TempoMapCommands.ApplyDetected(sections, KeepManualSections, name));
+
+        string tempo = sections.Count == 1
+            ? $"{proposal.Bpm:0.00} BPM"
+            : $"{sections.Count} sections, mostly {proposal.Bpm:0.00} BPM";
+        DetectionSummary = $"Detected {tempo}." + (manual > 0 ? $" Kept your {manual} manual section{(manual == 1 ? "" : "s")}." : "");
+        HasDetection = true;
+        SyncTempoChoices(proposal);
+        Workspace.Report(changed
+            ? $"{DetectionSummary} Check bar 1 lands on the downbeat; the buttons under Detect beats try other tempos and downbeats."
+            : $"{DetectionSummary} The grid already matched.");
+    }
+
+    private void SyncTempoChoices(BeatGridProposal proposal)
+    {
+        TempoChoices.Clear();
+        foreach (TempoCandidate candidate in proposal.Candidates.Take(4))
+        {
+            if (Math.Abs(Math.Log2(candidate.Bpm / proposal.Bpm)) < 0.02)
+                continue; // the tempo in use
+            TempoChoices.Add(new TempoChoice(candidate.Bpm, $"{candidate.Bpm:0.#}"));
+        }
+        HasTempoChoices = TempoChoices.Count > 0;
+    }
+
+    private void ResetDetection()
+    {
+        beatAnalysis = null;
+        analysedAudio = null;
+        HasDetection = false;
+        DetectionSummary = null;
+        TempoChoices.Clear();
+        HasTempoChoices = false;
+    }
 
     public TimelineViewport Viewport { get; } = new();
 
@@ -250,3 +422,6 @@ public sealed partial class BeatGridViewModel : ObservableObject, ITimelineHost
             SelectedSection = null;
     }
 }
+
+/// <summary>A tempo to try, shown as a button after detection.</summary>
+public sealed record TempoChoice(double Bpm, string Label);

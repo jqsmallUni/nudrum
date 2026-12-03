@@ -42,6 +42,22 @@ public class WorkspaceTests
     }
 
     [Fact]
+    public async Task An_audio_device_that_fails_to_open_is_reported_not_a_crash()
+    {
+        var (vm, platform, _) = await OpenAsync(SongWithGrid());
+        platform.Output.PlayFails = new System.Runtime.InteropServices.COMException("0x8889000F", unchecked((int)0x8889000F));
+
+        vm.Workspace.Transport.TogglePlay();
+
+        Assert.False(vm.Workspace.Transport.IsPlaying);
+        Assert.StartsWith("Couldn't play: the audio output failed", vm.Workspace.Status);
+
+        platform.Output.PlayFails = null;                 // the device is back
+        vm.Workspace.Transport.TogglePlay();
+        Assert.True(vm.Workspace.Transport.IsPlaying);
+    }
+
+    [Fact]
     public async Task Position_text_shows_bar_and_beat()
     {
         var (vm, platform, _) = await OpenAsync(SongWithGrid());

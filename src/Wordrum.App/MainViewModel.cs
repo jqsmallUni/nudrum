@@ -34,7 +34,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Styles = new StylesViewModel(Workspace);
         Syllables = new SyllablesViewModel(Workspace, platform.SharedWordList, BeatGrid);
         Drums = new Wordrum.App.Stages.Drums.DrumsViewModel(Workspace, BeatGrid);
-        DrumEffects = new DrumEffectsViewModel(Workspace, () => CurrentPage = AppPage.Drums);
+        DrumOverlay = new DrumOverlayViewModel(Workspace, Display, () => CurrentPage = AppPage.Drums);
         // On the Syllables page, pressing play starts from the first selected note.
         Workspace.Transport.PlayFrom = () => CurrentPage == AppPage.Syllables ? Syllables.SelectionStartSeconds : null;
         pages = new()
@@ -43,15 +43,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             [AppPage.Syllables] = Syllables,
             [AppPage.Drums] = new DrumsPage(BeatGrid, Drums),
             [AppPage.Lyrics] = new VisualisePage("Lyrics", VisualiseMode.Lyrics,
-                "Phase 5 adds selecting syllables on the display, per-syllable styles and transitions, rhyme groups and row choice.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumEffects),
+                "Phase 5 adds selecting syllables on the display, per-syllable styles and transitions, rhyme groups and row choice.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumOverlay),
             [AppPage.Placement] = new VisualisePage("Placement", VisualiseMode.Placement,
-                "Later phases add more placement regimes, and switching between them during a song.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumEffects),
-            [AppPage.DrumEffects] = new VisualisePage("Drum effects", VisualiseMode.DrumEffects,
-                "Later phases add more effect kinds and effects that change over the song.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumEffects),
+                "Later phases add more placement regimes, and switching between them during a song.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumOverlay),
+            [AppPage.DrumOverlay] = new VisualisePage("Drum overlay", VisualiseMode.DrumOverlay,
+                "Later phases add more symbols and animations, and settings that change over the song.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumOverlay),
             [AppPage.Background] = new VisualisePage("Background", VisualiseMode.Background,
-                "Phase 5 adds fonts and keyframed background colour.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumEffects),
+                "Phase 5 adds fonts and keyframed background colour.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumOverlay),
             [AppPage.Export] = new VisualisePage("Export", VisualiseMode.Export,
-                "The browser gets H.264 export through WebCodecs later.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumEffects),
+                "The browser gets H.264 export through WebCodecs later.", BeatGrid, Display, DisplaySettings, Export, Selected, Styles, DrumOverlay),
             [AppPage.Settings] = ProjectStage,
             [AppPage.Debug] = new DebugPage(),
         };
@@ -72,7 +72,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>The Drums page: the kit, its lanes of hits, the grid and the selected hits.</summary>
     public Wordrum.App.Stages.Drums.DrumsViewModel Drums { get; }
 
-    public DrumEffectsViewModel DrumEffects { get; }
+    public DrumOverlayViewModel DrumOverlay { get; }
 
     public BeatGridViewModel BeatGrid { get; }
 

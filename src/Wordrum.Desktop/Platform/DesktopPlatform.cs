@@ -43,6 +43,12 @@ public sealed class DesktopPlatform(string? startupProjectPath) : IPlatform
 
     public ISharedWordList SharedWordList { get; } = new FileSharedWordList();
 
+    public IStemSeparator? StemSeparator { get; } = new DemucsStemSeparator(new DemucsLocator());
+
+    public IVocalAligner? VocalAligner { get; } = new DesktopVocalAligner(new DemucsLocator());
+
+    public IReadOnlyList<IDrumTranscriber> DrumTranscribers { get; } = [new PythonDrumTranscriber(new DemucsLocator(), PythonDrumTranscriber.Adtof)];
+
     public async Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName)
     {
         IStorageFile? file = await storageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

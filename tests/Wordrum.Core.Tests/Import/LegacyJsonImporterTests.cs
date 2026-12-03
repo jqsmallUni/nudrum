@@ -168,6 +168,16 @@ public class LegacyJsonImporterTests
     }
 
     [Fact]
+    public void A_dominant_near_black_means_no_rhyme()
+    {
+        // "#080c11" looks black (HSV would call it saturated); on three of five syllables it is the plain colour.
+        string json = ProjectJson.Replace("#23292E", "#080c11").Replace(@"[""Mys"",     0, 1, 1, 2, false, ""white""", @"[""Mys"",     0, 1, 1, 2, false, ""#080c11""");
+        Project project = LegacyJsonImporter.Import(json);
+
+        Assert.Equal(["#831818", "1a"], project.Song.Rhymes.Select(g => g.Name));
+    }
+
+    [Fact]
     public void Reads_the_oldest_note_layout()
     {
         const string json = """{ "notes": [["To", 0.5, 0.25, false, "white"], ["my", 0.75, 0.25, true, "#ff8080"]] }""";

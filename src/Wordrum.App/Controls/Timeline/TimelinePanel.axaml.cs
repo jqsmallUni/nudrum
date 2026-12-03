@@ -83,9 +83,36 @@ public partial class TimelinePanel : UserControl
         }
     }
 
+    /// <summary>Below this height the timeline turns into a strip of waveform (with a little hysteresis on the way back).</summary>
+    public const double CompactHeight = 140;
+    private const double ExpandHeight = 160;
+
+    /// <summary>
+    /// Compact: the panel is too short for its lanes, so it shows only the mix's waveform filling the height, with no
+    /// header, and clicking or dragging on it still moves the playhead.
+    /// </summary>
+    public bool IsCompact { get; private set; }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        bool compact = IsCompact ? e.NewSize.Height < ExpandHeight : e.NewSize.Height < CompactHeight;
+        if (compact == IsCompact)
+            return;
+        IsCompact = compact;
+        Header.IsVisible = !compact;
+        Frame.Padding = compact ? new Thickness(2) : new Thickness(8);
+        BuildLanes();
+    }
+
     private void BuildLanes()
     {
         Timeline.Lanes.Clear();
+        if (IsCompact)
+        {
+            Timeline.Lanes.Add(WaveformLane.Strip());
+            return;
+        }
         Timeline.Lanes.AddRange([new RulerLane(), new SectionLane(), new BeatMarkerLane()]);
         if (Drums is { } drums)
         {

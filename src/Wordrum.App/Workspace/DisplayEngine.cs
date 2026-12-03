@@ -64,6 +64,10 @@ public sealed class DisplayEngine : IDisposable
 
     public ProjectWorkspace Workspace => workspace;
 
+    /// <summary>The user's word list shared by all songs, or null where there is none.</summary>
+    public IReadOnlyDictionary<string, WordListEntry>? SharedWords =>
+        sharedWords?.Entries is { } entries ? new Dictionary<string, WordListEntry>(entries) : null;
+
     /// <summary>The latest compiled scene. Swapped atomically; safe to read from any thread.</summary>
     public CompiledScene Scene => Volatile.Read(ref scene);
 

@@ -113,47 +113,83 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
     }
 
     /// <summary>
-    /// 6. The drum hits whose voices show an effect, in time order. Each takes its voice's effect (its own or its kind's
-    /// default) and colour (the effect's own or the voice's).
+    /// 6. The drum overlay: the hits whose voices are drawn, in time order, each with its voice's symbol (its own or its
+    /// default) and colour (the symbol's own or the voice's), and when it's gone (its lifetime is in beats).
     /// </summary>
     private static DrumTrack? BuildDrums(CompileContext c)
     {
         Drums drums = c.Song.Drums;
-        DrumDisplay display = c.Vis.Look.DrumDisplay;
-        if (!display.Visible || drums.Hits.IsDefaultOrEmpty || drums.Kit.IsDefaultOrEmpty || !c.Tempo.HasGrid)
+        DrumOverlay overlay = c.Vis.Look.DrumOverlay;
+        if (!overlay.Visible || drums.Hits.IsDefaultOrEmpty || drums.Kit.IsDefaultOrEmpty || !c.Tempo.HasGrid)
             return null;
 
-        var voices = new Dictionary<DrumVoiceId, (DrumEffect Effect, SKColor Colour)>();
+        var voices = new Dictionary<DrumVoiceId, (DrumSymbol Symbol, SKColor Colour)>();
         foreach (DrumVoice voice in drums.Kit)
         {
-            DrumEffect effect = display.EffectFor(voice);
-            if (effect.Kind == DrumEffectKind.None || effect.Lifetime <= 0 || effect.Intensity <= 0 || effect.Size <= 0)
+            DrumSymbol symbol = overlay.SymbolFor(voice, drums.Kit);
+            if (symbol.Shape == DrumSymbolShape.None || symbol.Size <= 0)
                 continue;
-            voices[voice.Id] = (effect, ParseColour(effect.Colour ?? voice.Colour, SKColors.White));
+            voices[voice.Id] = (symbol, ParseColour(symbol.Colour ?? voice.Colour, SKColors.White));
         }
 
         var events = ImmutableArray.CreateBuilder<DrumEvent>();
+        var moved = c.Vis.Layout.DrumRows ?? ImmutableDictionary<DrumHitId, int>.Empty;
+        Func<double, SKColor?> wordColour = WordColours(c);
         double longest = 0;
         foreach (DrumHit hit in drums.Hits)
         {
             if (!voices.TryGetValue(hit.VoiceId, out var look) || hit.Velocity <= 0)
                 continue;
-            events.Add(new DrumEvent(c.Tempo.SecondsAt(hit.At), hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Effect, look.Colour, SeedOf(hit.Id)));
-            longest = Math.Max(longest, look.Effect.Lifetime);
+            // A lifetime of 0 lives for good: it never ends, so every frame after the hit looks at it.
+            double start = c.Tempo.SecondsAt(hit.At);
+            double end = look.Symbol.LivesForever ? double.PositiveInfinity : c.Tempo.SecondsAtBeat(hit.At.Beats + look.Symbol.LifetimeBeats);
+            events.Add(new DrumEvent(start, end, hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Symbol, look.Colour, moved.GetValueOrDefault(hit.Id),
+                look.Symbol.WordColour ? wordColour(start) : null));
+            longest = Math.Max(longest, end - start);
         }
         if (events.Count == 0)
             return null;
         events.Sort((a, b) => a.Seconds.CompareTo(b.Seconds));
-        return new DrumTrack(events.ToImmutable(), longest);
+        float textSize = (float)Math.Max(1, StyleResolver.Style(c.Vis.Look.Typography, null).Size * c.Height);
+        return new DrumTrack(events.ToImmutable(), longest, textSize, overlay.Loop);
     }
 
-    /// <summary>A well-mixed seed from a hit's id (SplitMix64's finaliser), so neighbouring ids vary as much as any.</summary>
-    private static ulong SeedOf(DrumHitId id)
+    /// <summary>
+    /// The colour of the word being sung at a moment: the syllable that started most recently (on its chosen row), if
+    /// it's still sounding or ended less than half a beat ago. Its rhyme colour when it's in a shown rhyme, else its
+    /// text colour; null with no word.
+    /// </summary>
+    private static Func<double, SKColor?> WordColours(CompileContext c)
     {
-        ulong z = (ulong)id.Value * 0x9E3779B97F4A7C15UL + 0x632BE59BD9B4E019UL;
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
-        return z ^ (z >> 31);
+        var rhyme = new Dictionary<int, SKColor>();
+        foreach (RhymeBand band in c.Bands)
+            rhyme.TryAdd(band.Run, band.Colour);
+        var sung = c.Runs.Where(run => run.IsPrimary)
+            .Select(run => (Timing: c.Timing[run.Timing], Colour: rhyme.TryGetValue(run.Index, out SKColor colour) ? colour : run.Fill))
+            .OrderBy(s => s.Timing.Onset)
+            .ToArray();
+        return seconds =>
+        {
+            int lo = 0, hi = sung.Length - 1, found = -1;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (sung[mid].Timing.Onset <= seconds + 0.02)
+                {
+                    found = mid;
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+            if (found < 0)
+                return null;
+            SyllableTiming t = sung[found].Timing;
+            double halfBeat = 30 / Math.Max(1, c.Tempo.BpmAt(c.Tempo.TickAt(t.Onset)));
+            return seconds <= t.End + halfBeat ? sung[found].Colour : null;
+        };
     }
 
     /// <summary>
@@ -187,7 +223,10 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
             ParseColour(ruler.Playhead, new SKColor(0xF5, 0x9E, 0x0B)),
             face.GetTypeface(500, 100),
             face.GetTypeface(650, 100),
-            ruler.BarNumbers);
+            ruler.BarNumbers,
+            ruler.Look,
+            ruler.SyllableMarks,
+            (float)Math.Max(1, StyleResolver.Style(c.Vis.Look.Typography, null).Size * c.Height));
     }
 
     /// <summary>
@@ -521,6 +560,6 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         public List<int> Bands { get; } = [];
 
         public CompiledRow Build() => new(
-            row.Index, row.Section, row.IndexInSection, baselineY, row.ActiveFrom, row.HiddenFrom, [.. Runs], [.. Bands], row.StartBeat, row.StartX);
+            row.Index, row.Section, row.IndexInSection, baselineY, row.ActiveFrom, row.HiddenFrom, [.. Runs], [.. Bands], row.StartBeat, row.StartX, row.Width);
     }
 }

@@ -224,6 +224,41 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
     }
 
     /// <summary>Label each bar's downbeat with the bar's number rather than "1".</summary>
+    public static Choice<RulerLook>[] RulerLooks { get; } =
+    [
+        new(RulerLook.Grid, "Grid behind the words"),
+        new(RulerLook.Strip, "Strip along the bottom")
+    ];
+
+    public Choice<RulerLook> RulerLookChoice
+    {
+        get => RulerLooks.First(l => l.Value == RulerSettings.Look);
+        set
+        {
+            if (value is not null && value.Value != RulerSettings.Look)
+                SetRuler(r => r with { Look = value.Value }, "Set ruler look");
+        }
+    }
+
+    public bool IsStripRuler => RulerSettings.Look == RulerLook.Strip;
+
+    public static Choice<SyllableMark>[] SyllableMarks { get; } =
+    [
+        new(SyllableMark.Tick, "Ticks"),
+        new(SyllableMark.Diamond, "Diamonds"),
+        new(SyllableMark.None, "None")
+    ];
+
+    public Choice<SyllableMark> SyllableMarkChoice
+    {
+        get => SyllableMarks.First(m => m.Value == RulerSettings.SyllableMarks);
+        set
+        {
+            if (value is not null && value.Value != RulerSettings.SyllableMarks)
+                SetRuler(r => r with { SyllableMarks = value.Value }, "Set syllable marks");
+        }
+    }
+
     public bool RulerBarNumbers
     {
         get => RulerSettings.BarNumbers;
@@ -375,6 +410,24 @@ public sealed partial class DisplaySettingsViewModel : ObservableObject
         get => Display.ShowSlide;
         set => SetDisplay(d => d with { ShowSlide = value }, value ? "Show slide" : "Hide slide");
     }
+
+    public static Choice<RhymeLook>[] RhymeLooks { get; } =
+    [
+        new(RhymeLook.Blocks, "Blocks behind the words"),
+        new(RhymeLook.Text, "Coloured words")
+    ];
+
+    public Choice<RhymeLook> RhymeLookChoice
+    {
+        get => RhymeLooks.First(l => l.Value == Display.RhymeLook);
+        set
+        {
+            if (value is not null && value.Value != Display.RhymeLook)
+                SetDisplay(d => d with { RhymeLook = value.Value }, value.Value == RhymeLook.Text ? "Colour rhyming words" : "Show rhymes as blocks");
+        }
+    }
+
+    public bool RhymeBlocks => Display.RhymeLook == RhymeLook.Blocks;
 
     /// <summary>Space every rhyme highlight gets around its text, in percent of the screen height.</summary>
     public decimal RhymePaddingPercent

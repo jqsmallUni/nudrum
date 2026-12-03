@@ -41,7 +41,7 @@ public static class DrumCommands
             return updated == kit[i] ? project : WithDrums(project, d => d with { Kit = kit.SetItem(i, updated) });
         });
 
-    /// <summary>Removes a voice, all its hits and its effect.</summary>
+    /// <summary>Removes a voice, all its hits and its symbol.</summary>
     public static IEditCommand RemoveVoice(DrumVoiceId id) => new EditCommand(
         "Remove drum voice",
         ChangeScope.Drums | ChangeScope.Look,
@@ -50,54 +50,100 @@ public static class DrumCommands
             if (!Kit(project).Any(v => v.Id == id))
                 return project;
             project = WithDrums(project, d => d with { Kit = d.Kit.RemoveAll(v => v.Id == id), Hits = Hits(project).RemoveAll(h => h.VoiceId == id) });
-            return WithDrumDisplay(project, d => d.Effects.ContainsKey(id) ? d with { Effects = d.Effects.Remove(id) } : d);
+            return WithOverlay(project, o => o.Symbols.ContainsKey(id) ? o with { Symbols = o.Symbols.Remove(id) } : o);
         });
 
-    // ---------- Effects (how hits show on the display) ----------
+    // ---------- The overlay (how hits show on the display) ----------
 
-    /// <summary>Changes a voice's effect, starting from its current one (its own, or its kind's default).</summary>
-    public static IEditCommand SetEffect(DrumVoiceId id, Func<DrumEffect, DrumEffect> change, string name = "Edit drum effect") => new EditCommand(
+    /// <summary>Changes how a voice's hits are drawn, starting from its current symbol (its own, or its default).</summary>
+    public static IEditCommand SetSymbol(DrumVoiceId id, Func<DrumSymbol, DrumSymbol> change, string name = "Edit drum symbol") => new EditCommand(
         name,
         ChangeScope.Look,
         project =>
         {
             if (Kit(project).FirstOrDefault(v => v.Id == id) is not { } voice)
                 return project;
-            DrumDisplay display = project.Visualisation.Look.DrumDisplay;
-            DrumEffect current = display.EffectFor(voice), next = change(current);
-            return next == current ? project : WithDrumDisplay(project, d => d with { Effects = d.Effects.SetItem(id, next) });
+            DrumSymbol current = project.Visualisation.Look.DrumOverlay.SymbolFor(voice, Kit(project)), next = change(current);
+            return next == current ? project : WithOverlay(project, o => o with { Symbols = o.Symbols.SetItem(id, next) });
         });
 
-    /// <summary>Puts a voice's effect back to its kind's default.</summary>
-    public static IEditCommand ResetEffect(DrumVoiceId id) => new EditCommand(
-        "Reset drum effect",
+    /// <summary>Puts a voice's symbol back to its default.</summary>
+    public static IEditCommand ResetSymbol(DrumVoiceId id) => new EditCommand(
+        "Reset drum symbol",
         ChangeScope.Look,
-        project => project.Visualisation.Look.DrumDisplay.Effects.ContainsKey(id)
-            ? WithDrumDisplay(project, d => d with { Effects = d.Effects.Remove(id) })
+        project => project.Visualisation.Look.DrumOverlay.Symbols.ContainsKey(id)
+            ? WithOverlay(project, o => o with { Symbols = o.Symbols.Remove(id) })
             : project);
 
-    /// <summary>Copies one voice's effect to every other voice, keeping each voice's own colour.</summary>
-    public static IEditCommand CopyEffectToAll(DrumVoiceId from) => new EditCommand(
-        "Copy drum effect to every voice",
+    /// <summary>
+    /// Gives every other voice this voice's animation (lifetime, entrance, pop, spin and leaving with the row), keeping each voice's own symbol,
+    /// colour, size and height so the voices stay told apart.
+    /// </summary>
+    public static IEditCommand CopyAnimationToAll(DrumVoiceId from) => new EditCommand(
+        "Copy drum animation to every voice",
         ChangeScope.Look,
         project =>
         {
             ImmutableArray<DrumVoice> kit = Kit(project);
             if (kit.FirstOrDefault(v => v.Id == from) is not { } source)
                 return project;
-            DrumDisplay display = project.Visualisation.Look.DrumDisplay;
-            DrumEffect effect = display.EffectFor(source);
-            var effects = display.Effects;
+            DrumOverlay overlay = project.Visualisation.Look.DrumOverlay;
+            DrumSymbol model = overlay.SymbolFor(source, kit);
+            var symbols = overlay.Symbols;
             foreach (DrumVoice voice in kit.Where(v => v.Id != from))
-                effects = effects.SetItem(voice.Id, effect with { Colour = display.EffectFor(voice).Colour });
-            return WithDrumDisplay(project, d => d with { Effects = effects });
+            {
+                symbols = symbols.SetItem(voice.Id, overlay.SymbolFor(voice, kit) with
+                {
+                    LifetimeBeats = model.LifetimeBeats,
+                    InVelocityX = model.InVelocityX,
+                    InVelocityY = model.InVelocityY,
+                    InBeats = model.InBeats,
+                    Pop = model.Pop,
+                    SpinDegrees = model.SpinDegrees,
+                    FadeWithRow = model.FadeWithRow
+                });
+            }
+            return WithOverlay(project, o => o with { Symbols = symbols });
         });
 
-    /// <summary>Shows or hides every drum effect.</summary>
-    public static IEditCommand SetEffectsVisible(bool visible) => new EditCommand(
-        visible ? "Show drum effects" : "Hide drum effects",
+    /// <summary>
+    /// Moves hits' overlay symbols <paramref name="rows"/> rows later (positive) or earlier (negative) than where they
+    /// are now. Since each row starts left of where the last ended, an earlier row shows the beat further right.
+    /// </summary>
+    public static IEditCommand MoveHitRows(IReadOnlyCollection<DrumHitId> ids, int rows) => new EditCommand(
+        rows < 0 ? "Move drum symbols right" : "Move drum symbols left",
+        ChangeScope.Layout,
+        project =>
+        {
+            if (rows == 0 || ids.Count == 0)
+                return project;
+            var existing = Hits(project).Select(h => h.Id).ToHashSet();
+            ImmutableDictionary<DrumHitId, int> moved = DrumRows(project);
+            foreach (DrumHitId id in ids.Where(existing.Contains))
+            {
+                int next = moved.GetValueOrDefault(id) + rows;
+                moved = next == 0 ? moved.Remove(id) : moved.SetItem(id, next);
+            }
+            return WithDrumRows(project, moved);
+        });
+
+    /// <summary>Puts hits' overlay symbols back on their default rows.</summary>
+    public static IEditCommand ResetHitRows(IReadOnlyCollection<DrumHitId> ids) => new EditCommand(
+        "Reset drum symbol rows",
+        ChangeScope.Layout,
+        project => WithDrumRows(project, DrumRows(project).RemoveRange(ids)));
+
+    /// <summary>Turns the overlay's loop mode on or off (each hit also on every row that shows its beat).</summary>
+    public static IEditCommand SetOverlayLoop(bool loop) => new EditCommand(
+        loop ? "Loop drum symbols" : "Drum symbols on one row",
         ChangeScope.Look,
-        project => project.Visualisation.Look.DrumDisplay.Visible == visible ? project : WithDrumDisplay(project, d => d with { Visible = visible }));
+        project => project.Visualisation.Look.DrumOverlay.Loop == loop ? project : WithOverlay(project, o => o with { Loop = loop }));
+
+    /// <summary>Shows or hides the drum overlay.</summary>
+    public static IEditCommand SetOverlayVisible(bool visible) => new EditCommand(
+        visible ? "Show drum overlay" : "Hide drum overlay",
+        ChangeScope.Look,
+        project => project.Visualisation.Look.DrumOverlay.Visible == visible ? project : WithOverlay(project, o => o with { Visible = visible }));
 
     /// <summary>Adds a hit on a voice; nothing happens if that voice already has a hit at that tick.</summary>
     public static IEditCommand AddHit(DrumVoiceId voice, Tick at, float velocity = 1f) => new EditCommand(
@@ -211,7 +257,7 @@ public static class DrumCommands
             return WithHits(project, Hits(project).RemoveAll(h => landed.Contains((h.VoiceId, h.At))).AddRange(pasted));
         });
 
-    /// <summary>Sets the hits' velocity (0..1).</summary>
+    /// <summary>Sets the hits' velocity (0..1). Edited hits become manual, so detecting again keeps them.</summary>
     public static IEditCommand SetVelocity(IReadOnlyCollection<DrumHitId> ids, float velocity) => new EditCommand(
         "Set velocity",
         ChangeScope.Drums,
@@ -221,7 +267,7 @@ public static class DrumCommands
             float v = Math.Clamp(velocity, 0f, 1f);
             ImmutableArray<DrumHit> hits = Hits(project);
             return hits.Any(h => set.Contains(h.Id) && h.Velocity != v)
-                ? WithHits(project, [.. hits.Select(h => set.Contains(h.Id) ? h with { Velocity = v } : h)])
+                ? WithHits(project, [.. hits.Select(h => set.Contains(h.Id) ? h with { Velocity = v, Source = Source.Manual } : h)])
                 : project;
         });
 
@@ -261,6 +307,66 @@ public static class DrumCommands
             return WithHits(project, [.. result]);
         });
 
+    /// <summary>
+    /// Puts detected hits in (Docs/PLAN.md §7, drum transcription): each on the kit's first voice of its kind, or for a
+    /// custom kind (toms, a clap) the custom voice with its name; a voice is added when the kit has none (named as in
+    /// the default kit, or with the hit's name). Each lands at the time it was heard snapped to
+    /// <paramref name="grid"/>, with the time kept in <see cref="DrumHit.DetectedSeconds"/> so it can be re-quantised.
+    /// Earlier detected hits on those voices go; hand-placed and edited hits stay, and a detected hit landing on one is
+    /// left out. Needs a beat grid: without one, nothing changes.
+    /// </summary>
+    public static IEditCommand ApplyDetected(IReadOnlyCollection<(DrumKind Kind, string Name, double Seconds, float Velocity)> hits, DrumGrid grid) => new EditCommand(
+        "Detect drums",
+        ChangeScope.Drums | ChangeScope.Meta,
+        project =>
+        {
+            TempoMap tempo = project.Song.TempoMap;
+            if (!tempo.HasGrid)
+                return project;
+            // One voice per kind, but per name for custom kinds (toms and cymbals are different lanes).
+            static string KeyOf(DrumKind kind, string name) => kind == DrumKind.Custom ? name.Trim().ToLowerInvariant() : kind.ToString();
+            var voices = new Dictionary<string, DrumVoiceId>();
+            foreach (var (kind, name) in hits.Select(h => (h.Kind, h.Name)).DistinctBy(h => KeyOf(h.Kind, h.Name)).OrderBy(h => h.Kind))
+            {
+                string key = KeyOf(kind, name);
+                DrumVoice? existing = kind == DrumKind.Custom
+                    ? Kit(project).FirstOrDefault(v => v.Kind == DrumKind.Custom && KeyOf(v.Kind, v.Name) == key)
+                    : Kit(project).FirstOrDefault(v => v.Kind == kind);
+                if (existing is not null)
+                    voices[key] = existing.Id;
+                else
+                {
+                    string voiceName = kind == DrumKind.Custom ? name.Trim() : DefaultKit.FirstOrDefault(d => d.Kind == kind).Name ?? kind.ToString();
+                    project = AddVoiceTo(project, voiceName, kind, out DrumVoiceId id);
+                    voices[key] = id;
+                }
+            }
+            var ours = voices.Values.ToHashSet();
+            ImmutableArray<DrumHit> kept = Hits(project).RemoveAll(h => h.Source == Source.Auto && ours.Contains(h.VoiceId));
+            var taken = kept.Select(h => (h.VoiceId, h.At)).ToHashSet();
+            QuantizeGrid q = grid.ToQuantizeGrid();
+            var added = new List<DrumHit>();
+            foreach ((DrumKind kind, string name, double seconds, float velocity) in hits.OrderBy(h => h.Seconds))
+            {
+                if (!voices.TryGetValue(KeyOf(kind, name), out DrumVoiceId voice))
+                    continue;
+                Tick at = q.Quantize(tempo.TickAt(seconds));
+                if (at < Tick.Zero || !taken.Add((voice, at)))
+                    continue;
+                project = project.AllocateId(out int id);
+                added.Add(new DrumHit
+                {
+                    Id = new DrumHitId(id),
+                    VoiceId = voice,
+                    At = at,
+                    Velocity = Math.Clamp(velocity, 0f, 1f),
+                    DetectedSeconds = seconds,
+                    Source = Source.Auto
+                });
+            }
+            return WithHits(project, kept.AddRange(added));
+        });
+
     // ---------- helpers ----------
 
     private static Project AddVoiceTo(Project project, string name, DrumKind kind, out DrumVoiceId id)
@@ -279,12 +385,20 @@ public static class DrumCommands
     private static Project WithHits(Project project, ImmutableArray<DrumHit> hits) =>
         WithDrums(project, d => d with { Hits = [.. hits.OrderBy(h => h.At).ThenBy(h => h.VoiceId.Value)] });
 
-    private static Project WithDrumDisplay(Project project, Func<DrumDisplay, DrumDisplay> change)
+    private static ImmutableDictionary<DrumHitId, int> DrumRows(Project project) =>
+        project.Visualisation.Layout.DrumRows ?? ImmutableDictionary<DrumHitId, int>.Empty;
+
+    private static Project WithDrumRows(Project project, ImmutableDictionary<DrumHitId, int> rows) =>
+        rows.Count == DrumRows(project).Count && rows.All(r => DrumRows(project).TryGetValue(r.Key, out int v) && v == r.Value)
+            ? project
+            : project with { Visualisation = project.Visualisation with { Layout = project.Visualisation.Layout with { DrumRows = rows } } };
+
+    private static Project WithOverlay(Project project, Func<DrumOverlay, DrumOverlay> change)
     {
         VisualLook look = project.Visualisation.Look;
-        DrumDisplay current = look.DrumDisplay with { Effects = look.DrumDisplay.Effects ?? ImmutableDictionary<DrumVoiceId, DrumEffect>.Empty };
-        DrumDisplay next = change(current);
-        return next == look.DrumDisplay ? project : project with { Visualisation = project.Visualisation with { Look = look with { DrumDisplay = next } } };
+        DrumOverlay current = look.DrumOverlay with { Symbols = look.DrumOverlay.Symbols ?? ImmutableDictionary<DrumVoiceId, DrumSymbol>.Empty };
+        DrumOverlay next = change(current);
+        return next == look.DrumOverlay ? project : project with { Visualisation = project.Visualisation with { Look = look with { DrumOverlay = next } } };
     }
 
     private static Project WithDrums(Project project, Func<Drums, Drums> change) =>

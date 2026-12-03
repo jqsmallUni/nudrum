@@ -97,23 +97,94 @@ public class DrumCommandsTests
     }
 
     [Fact]
-    public void Effects_start_from_the_kind_default_and_can_be_reset_copied_and_removed()
+    public void Symbols_start_from_the_default_and_can_be_reset_copied_and_removed()
     {
         Project p = WithKit();
         DrumVoiceId kick = Voice(p, DrumKind.Kick), snare = Voice(p, DrumKind.Snare), hats = Voice(p, DrumKind.HiHat);
-        DrumVoice Of(Project q, DrumVoiceId id) => q.Song.Drums.Kit.First(v => v.Id == id);
-        Assert.Equal(DrumEffectKind.Shockwave, p.Visualisation.Look.DrumDisplay.EffectFor(Of(p, kick)).Kind);
+        DrumSymbol Of(Project q, DrumVoiceId id) => q.Visualisation.Look.DrumOverlay.SymbolFor(q.Song.Drums.Kit.First(v => v.Id == id), q.Song.Drums.Kit);
+        Assert.Equal((DrumSymbolShape.Dot, DrumSymbolShape.Cog, DrumSymbolShape.Line), (Of(p, kick).Shape, Of(p, snare).Shape, Of(p, hats).Shape));
+        Assert.True(Of(p, snare).Y < Of(p, hats).Y && Of(p, hats).Y < Of(p, kick).Y);   // above, through and below the words
 
-        p = DrumCommands.SetEffect(kick, e => e with { Size = 0.3 }).Apply(p);
-        DrumEffect own = p.Visualisation.Look.DrumDisplay.Effects[kick];
-        Assert.Equal((DrumEffectKind.Shockwave, 0.3), (own.Kind, own.Size));  // the rest of the default is kept
-        p = DrumCommands.SetEffect(snare, e => e with { Colour = "#123456" }).Apply(p);
+        p = DrumCommands.SetSymbol(kick, s => s with { LifetimeBeats = 8, InVelocityY = 0 }).Apply(p);
+        DrumSymbol own = p.Visualisation.Look.DrumOverlay.Symbols[kick];
+        Assert.Equal((DrumSymbolShape.Dot, 8.0), (own.Shape, own.LifetimeBeats));   // the rest of the default is kept
 
-        Project copied = DrumCommands.CopyEffectToAll(kick).Apply(p);
-        Assert.All([snare, hats], id => Assert.Equal(0.3, copied.Visualisation.Look.DrumDisplay.EffectFor(Of(copied, id)).Size));
-        Assert.Equal("#123456", copied.Visualisation.Look.DrumDisplay.Effects[snare].Colour);   // keeps its colour
+        Project copied = DrumCommands.CopyAnimationToAll(kick).Apply(p);
+        Assert.All([snare, hats], id => Assert.Equal((8.0, 0.0), (Of(copied, id).LifetimeBeats, Of(copied, id).InVelocityY)));
+        Assert.Equal((DrumSymbolShape.Cog, Of(p, snare).Y), (Of(copied, snare).Shape, Of(copied, snare).Y));   // keeps its look and place
 
-        Assert.False(DrumCommands.ResetEffect(kick).Apply(p).Visualisation.Look.DrumDisplay.Effects.ContainsKey(kick));
-        Assert.False(DrumCommands.RemoveVoice(kick).Apply(p).Visualisation.Look.DrumDisplay.Effects.ContainsKey(kick));
+        Assert.False(DrumCommands.ResetSymbol(kick).Apply(p).Visualisation.Look.DrumOverlay.Symbols.ContainsKey(kick));
+        Assert.False(DrumCommands.RemoveVoice(kick).Apply(p).Visualisation.Look.DrumOverlay.Symbols.ContainsKey(kick));
+    }
+
+    [Fact]
+    public void Moving_hit_rows_adds_up_and_moving_back_or_resetting_clears_it()
+    {
+        Project p = WithKit();
+        DrumVoiceId snare = Voice(p, DrumKind.Snare);
+        p = DrumCommands.AddHit(snare, Tick.FromBeats(3)).Apply(p);
+        DrumHitId hit = p.Song.Drums.Hits[0].Id;
+
+        p = DrumCommands.MoveHitRows([hit, new DrumHitId(999)], -1).Apply(p);   // a hit that doesn't exist is skipped
+        p = DrumCommands.MoveHitRows([hit], -1).Apply(p);
+        Assert.Equal(-2, p.Visualisation.Layout.DrumRows[hit]);
+        Assert.Single(p.Visualisation.Layout.DrumRows);
+
+        Assert.Empty(DrumCommands.MoveHitRows([hit], 2).Apply(p).Visualisation.Layout.DrumRows);
+        Assert.Empty(DrumCommands.ResetHitRows([hit]).Apply(p).Visualisation.Layout.DrumRows);
+    }
+
+    [Fact]
+    public void Detected_hits_replace_earlier_detected_ones_keep_hand_placed_ones_and_snap_from_the_heard_time()
+    {
+        // 120 BPM from 0 s: a beat is 0.5 s, a 16th 0.125 s.
+        Project p = WithKit();
+        DrumVoiceId kick = Voice(p, DrumKind.Kick), snare = Voice(p, DrumKind.Snare);
+        p = DrumCommands.AddHit(snare, Tick.FromBeats(1)).Apply(p);                       // hand-placed
+        p = DrumCommands.ApplyDetected([(DrumKind.Kick, "", 2.03, 0.5f)], new DrumGrid()).Apply(p);
+        DrumHitId edited = p.Song.Drums.Hits.Single(h => h.Source == Source.Auto).Id;
+        p = DrumCommands.ApplyDetected([(DrumKind.Kick, "", 3.0, 0.5f)], new DrumGrid()).Apply(p);
+        Assert.DoesNotContain(p.Song.Drums.Hits, h => h.Id == edited);                    // the earlier detection went
+
+        p = DrumCommands.SetVelocity([p.Song.Drums.Hits.Single(h => h.VoiceId == kick).Id], 0.7f).Apply(p); // edited: now manual
+        p = DrumCommands.ApplyDetected(
+        [
+            (DrumKind.Kick, "", 0.04, 0.9f),       // snaps to beat 0
+            (DrumKind.Kick, "", 2.98, 0.9f),       // lands on the edited kick at beat 6: left out
+            (DrumKind.Snare, "", 0.49, 1f),        // lands on the hand-placed snare at beat 1: left out
+            (DrumKind.Snare, "", 1.53, 1f),        // beat 3
+            (DrumKind.Snare, "", 1.54, 1f)         // the same 16th again: merged
+        ], new DrumGrid()).Apply(p);
+
+        DrumHit[] hits = [.. p.Song.Drums.Hits];
+        Assert.Equal(
+            [(kick, Tick.FromBeats(0), Source.Auto), (snare, Tick.FromBeats(1), Source.Manual), (snare, Tick.FromBeats(3), Source.Auto), (kick, Tick.FromBeats(6), Source.Manual)],
+            hits.Select(h => (h.VoiceId, h.At, h.Source)));
+        Assert.Equal(0.04, hits[0].DetectedSeconds);
+        Assert.Equal(0.9f, hits[0].Velocity);
+        Assert.Equal(0.7f, hits[3].Velocity);
+
+        // Re-quantising works from the heard time: 1.53 s is beat 3.06, the 4th quarter.
+        Project swung = DrumCommands.Quantize(new DrumGrid { Division = GridDivision.Quarter }).Apply(p);
+        Assert.Equal(Tick.FromBeats(3), swung.Song.Drums.Hits.Single(h => h.VoiceId == snare && h.Source == Source.Auto).At);
+    }
+
+    [Fact]
+    public void Detecting_adds_the_voices_the_kit_is_missing_and_needs_a_beat_grid()
+    {
+        Project p = Project.CreateNew("Song") with { Song = new Song { TempoMap = TempoMap.Constant(120, 0, 8) } };
+        p = DrumCommands.AddVoice("Clap", DrumKind.Custom).Apply(p);
+
+        Project detected = DrumCommands.ApplyDetected(
+            [(DrumKind.HiHat, "", 0.25, 1f), (DrumKind.Kick, "", 0.5, 1f), (DrumKind.Custom, "clap", 1.0, 1f), (DrumKind.Custom, "Toms", 1.5, 1f)],
+            new DrumGrid()).Apply(p);
+
+        // The kit's own Clap takes the claps (names match regardless of case); toms get a new voice.
+        Assert.Equal(["Clap", "Kick", "Hi-hat", "Toms"], detected.Song.Drums.Kit.Select(v => v.Name));
+        Assert.Equal(4, detected.Song.Drums.Hits.Length);
+        Assert.Equal(detected.Song.Drums.Kit[0].Id, detected.Song.Drums.Hits.Single(h => h.At == Tick.FromBeats(2)).VoiceId);
+
+        Project noGrid = Project.CreateNew("Song");
+        Assert.Same(noGrid, DrumCommands.ApplyDetected([(DrumKind.Kick, "", 0.5, 1f)], new DrumGrid()).Apply(noGrid));
     }
 }

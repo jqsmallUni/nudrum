@@ -38,6 +38,18 @@ public interface IPlatform
     /// <summary>The project at a <see cref="IProjectStorage.Location"/>, or null when it isn't there (or this platform can't reach it).</summary>
     IProjectStorage? ProjectAt(string location) => null;
 
+    /// <summary>Separates a song into stems (Demucs on desktop), or null where that isn't offered (the browser).</summary>
+    IStemSeparator? StemSeparator => null;
+
+    /// <summary>Times syllables against a vocal (forced alignment on desktop), or null where that isn't offered.</summary>
+    IVocalAligner? VocalAligner => null;
+
+    /// <summary>
+    /// Drum transcribers this platform adds to the built-in one (<see cref="SignalDrumTranscriber"/>), such as trained
+    /// models run in Python on desktop. Best first: the Drums page picks the first available one.
+    /// </summary>
+    IReadOnlyList<IDrumTranscriber> DrumTranscribers => [];
+
     /// <summary>The eyedropper that picks a colour from anywhere on screen, or null where there isn't one.</summary>
     Wordrum.App.Controls.IScreenColourPicker? ScreenColourPicker => null;
 }

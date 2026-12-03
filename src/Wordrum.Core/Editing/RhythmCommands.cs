@@ -123,7 +123,7 @@ public static class RhythmCommands
             for (int i = 0; i < parts; i++)
             {
                 Tick from = start + new Tick(span * i / parts), to = start + new Tick(span * (i + 1) / parts);
-                replacement.Add(new RhythmNote(from, to - from, Slide: i == 0 ? rhythm[first].Slide : Tick.Zero));
+                replacement.Add(new RhythmNote(from, to - from, Slide: i == 0 ? rhythm[first].Slide : Tick.Zero, IsFixed: i == 0 && rhythm[first].IsFixed, IsDoubtful: i == 0 && rhythm[first].IsDoubtful));
             }
             return rhythm.RemoveRange(first, last - first + 1).InsertRange(first, replacement);
         });
@@ -134,15 +134,29 @@ public static class RhythmCommands
         if (!Valid(rhythm, first, last))
             return rhythm;
         bool makeRest = !Enumerable.Range(first, last - first + 1).All(i => rhythm[i].IsRest);
-        return Update(rhythm, first, last, (_, n) => n with { IsRest = makeRest, Slide = makeRest ? Tick.Zero : n.Slide });
+        return Update(rhythm, first, last, (_, n) => n with { IsRest = makeRest, Slide = makeRest ? Tick.Zero : n.Slide, IsFixed = !makeRest && n.IsFixed, IsDoubtful = !makeRest && n.IsDoubtful });
     });
+
+    // Edits that set when a note is sung mark it fixed (RhythmNote.IsFixed), so aligning again keeps it.
 
     /// <summary>Moves the notes' slide by <paramref name="delta"/> ticks.</summary>
     public static IEditCommand NudgeSlide(int first, int last, Tick delta) => Edit("Nudge timing", rhythm =>
-        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = n.Slide + delta }) : rhythm);
+        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = n.Slide + delta, IsFixed = true, IsDoubtful = false }) : rhythm);
 
     public static IEditCommand SetSlide(int first, int last, Tick slide) => Edit(slide == Tick.Zero ? "Reset timing" : "Set timing", rhythm =>
-        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = slide }) : rhythm);
+        Valid(rhythm, first, last) ? Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = slide, IsFixed = true, IsDoubtful = false }) : rhythm);
+
+    /// <summary>
+    /// Fixes the sung notes (aligning again keeps them, Docs/PLAN.md §7), or unfixes them when they all are fixed already.
+    /// </summary>
+    public static IEditCommand ToggleFixed(int first, int last) => Edit("Toggle fixed timing", rhythm =>
+    {
+        if (!Valid(rhythm, first, last))
+            return rhythm;
+        var sung = Enumerable.Range(first, last - first + 1).Where(i => !rhythm[i].IsRest).ToList();
+        bool fix = !sung.All(i => rhythm[i].IsFixed);
+        return Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { IsFixed = fix, IsDoubtful = n.IsDoubtful && !fix });
+    });
 
     /// <summary>Slides in between change linearly (by position) from the first selected note's slide to the last's.</summary>
     public static IEditCommand InterpolateSlide(int first, int last) => Edit("Interpolate timing", rhythm =>
@@ -156,7 +170,7 @@ public static class RhythmCommands
             if (n.IsRest || span <= 0)
                 return n;
             double t = (n.Start - a.Start).Value / span;
-            return n with { Slide = new Tick((long)Math.Round(a.Slide.Value + (b.Slide - a.Slide).Value * t)) };
+            return n with { Slide = new Tick((long)Math.Round(a.Slide.Value + (b.Slide - a.Slide).Value * t)), IsFixed = true, IsDoubtful = false };
         });
     });
 
@@ -168,7 +182,7 @@ public static class RhythmCommands
         int source = first - 1;
         while (source >= 0 && rhythm[source].IsRest)
             source--;
-        return source < 0 ? rhythm : Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = rhythm[source].Slide });
+        return source < 0 ? rhythm : Update(rhythm, first, last, (_, n) => n.IsRest ? n : n with { Slide = rhythm[source].Slide, IsFixed = true, IsDoubtful = false });
     });
 
     /// <summary>The shortest a note can be made by dragging its edge: a 32nd of a beat.</summary>
@@ -191,7 +205,7 @@ public static class RhythmCommands
             bool touching = before >= 0 && rhythm[before].End == self.Start;
             Tick lowest = touching ? rhythm[before].Start + MinimumLength : before >= 0 ? rhythm[before].End : Tick.Zero;
             to = Tick.Max(lowest, Tick.Min(to, self.End - MinimumLength));
-            builder[note] = self with { Start = to, Length = self.End - to };
+            builder[note] = self with { Start = to, Length = self.End - to, IsFixed = !self.IsRest, IsDoubtful = false };
             if (touching)
                 builder[before] = rhythm[before] with { Length = to - rhythm[before].Start };
         }
@@ -203,7 +217,7 @@ public static class RhythmCommands
             to = Tick.Min(highest, Tick.Max(to, self.Start + MinimumLength));
             builder[note] = self with { Length = to - self.Start };
             if (touching)
-                builder[after] = rhythm[after] with { Start = to, Length = rhythm[after].End - to };
+                builder[after] = rhythm[after] with { Start = to, Length = rhythm[after].End - to, IsFixed = !rhythm[after].IsRest, IsDoubtful = false };
         }
         return builder.ToImmutable();
     });
@@ -237,6 +251,221 @@ public static class RhythmCommands
         }
         return null;
     }
+
+    /// <summary>
+    /// The syllables poured into the sung notes that start in [<paramref name="from"/>, <paramref name="to"/>), in sung
+    /// order: the ones a verse holds now.
+    /// </summary>
+    public static IReadOnlyList<Syllable> SyllablesIn(Project project, Tick from, Tick to)
+    {
+        ImmutableArray<RhythmNote> rhythm = Effective(project);
+        int before = rhythm.Count(n => !n.IsRest && n.Start < from);
+        int inside = rhythm.Count(n => !n.IsRest && n.Start >= from && n.Start < to);
+        return [.. project.Song.Lyrics.AllSyllables().Skip(before).Take(inside)];
+    }
+
+    /// <summary>The grids alignment writes onto: sixteenths and sixteenth triplets.</summary>
+    private static readonly long[] AlignmentGrids = [Tick.PerBeat / 4, Tick.PerBeat / 6];
+
+    /// <summary>
+    /// Rewrites the notes of [<paramref name="from"/>, <paramref name="to"/>) from the times the syllables there are
+    /// sung (Docs/PLAN.md §7: syllable alignment), one time per syllable from the verse's first, null where none
+    /// was found (spread evenly between its neighbours). Each syllable's note starts on the nearest sixteenth or
+    /// sixteenth triplet and its slide holds the rest, so it's sung exactly at the found time. A note lasts until the
+    /// next one starts, at most a beat; longer gaps become rests. The verse gets one sung note per time: with as many
+    /// times as it has syllables now, later verses' syllables stay where they are; with more or fewer, the verse takes
+    /// that many syllables and the ones after it move along (for verses whose rhythm isn't written yet).
+    /// <paramref name="keep"/> (one per time, or null) gives the notes the user fixed: those come back exactly as they
+    /// were (start, timing, and length when there's room), still fixed. <paramref name="doubtful"/> (one per time, or
+    /// null) marks the notes the aligner wasn't sure of.
+    /// </summary>
+    public static IEditCommand AlignVerse(Tick from, Tick to, IReadOnlyList<double?> sungSeconds, string name = "Align to vocal",
+        IReadOnlyList<RhythmNote?>? keep = null, IReadOnlyList<bool>? doubtful = null) => Edit(name, (rhythm, project) =>
+    {
+        int count = sungSeconds.Count;
+        if (count == 0 || to <= from || (to - from).Value < count * MinimumLength.Value)
+            return rhythm;
+        TempoMap map = project.Song.TempoMap;
+        RhythmNote? Kept(int i) => keep is not null && i < keep.Count ? keep[i] : null;
+        double?[] given = [.. sungSeconds.Select((t, i) => Kept(i) is { } k ? map.SecondsAt(k.Start + k.Slide) : t)];
+        double[] seconds = FillGaps(given, map.SecondsAt(from), map.SecondsAt(to));
+
+        var starts = new long[count];
+        var slides = new long[count];
+        long previous = long.MinValue;
+        long minimum = MinimumLength.Value;
+        for (int i = 0; i < count; i++)
+        {
+            long exact = map.TickAt(seconds[i]).Value;
+            long latest = to.Value - (count - i) * minimum; // room for the notes still to come
+            if (Kept(i) is { } k && k.Start.Value >= from.Value && k.Start.Value <= latest && k.Start.Value >= previous + minimum)
+            {
+                starts[i] = k.Start.Value;
+                slides[i] = k.Slide.Value;
+                previous = starts[i];
+                continue;
+            }
+            long grid = Math.Clamp(NearestGridTick(exact), from.Value, latest);
+            if (grid < previous + minimum)
+                grid = Math.Min(previous + minimum, latest);
+            starts[i] = grid;
+            slides[i] = exact - grid;
+            previous = grid;
+        }
+
+        var notes = new List<RhythmNote>();
+        if (starts[0] > from.Value)
+            notes.Add(new RhythmNote(from, new Tick(starts[0] - from.Value), IsRest: true));
+        for (int i = 0; i < count; i++)
+        {
+            long next = i + 1 < count ? starts[i + 1] : to.Value;
+            RhythmNote? kept = Kept(i);
+            long length = Math.Min(next - starts[i], kept is { } k ? k.Length.Value : Tick.PerBeat);
+            bool unsure = kept is null && doubtful is not null && i < doubtful.Count && doubtful[i];
+            notes.Add(new RhythmNote(new Tick(starts[i]), new Tick(length), Slide: new Tick(slides[i]), IsFixed: kept is not null, IsDoubtful: unsure));
+            if (next - starts[i] > length)
+                notes.Add(new RhythmNote(new Tick(starts[i] + length), new Tick(next - starts[i] - length), IsRest: true));
+        }
+
+        var result = ImmutableArray.CreateBuilder<RhythmNote>();
+        foreach (RhythmNote n in rhythm.Where(n => n.Start < from))
+            result.Add(n.End > from ? n with { Length = from - n.Start } : n);
+        result.AddRange(notes);
+        result.AddRange(rhythm.Where(n => n.Start >= to));
+        return result.ToImmutable();
+    });
+
+    private static long NearestGridTick(long tick)
+    {
+        long best = tick;
+        long bestDistance = long.MaxValue;
+        foreach (long step in AlignmentGrids)
+        {
+            long down = tick - ((tick % step) + step) % step;
+            foreach (long candidate in new[] { down, down + step })
+            {
+                long distance = Math.Abs(candidate - tick);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = candidate;
+                }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Missing times spread evenly between their neighbours (or the range's ends).</summary>
+    private static double[] FillGaps(IReadOnlyList<double?> times, double from, double to)
+    {
+        var result = new double[times.Count];
+        for (int i = 0; i < times.Count; i++)
+        {
+            if (times[i] is { } t)
+            {
+                result[i] = t;
+                continue;
+            }
+            int a = i - 1, b = i + 1;
+            while (b < times.Count && times[b] is null)
+                b++;
+            double left = a >= 0 ? result[a] : from, right = b < times.Count ? times[b]!.Value : to;
+            result[i] = left + (right - left) * (i - a) / (b - a);
+        }
+        return result;
+    }
+
+    // ---------- Reset, copy and paste ----------
+
+    /// <summary>
+    /// Clears notes <paramref name="first"/>..<paramref name="last"/>: every bar they cover becomes one rest filling
+    /// it, and a bar they only partly cover gets one rest over just the covered part, so no syllables are sung there
+    /// (the syllables move on to the next sung notes). Gaps between the notes (between verses) stay empty.
+    /// </summary>
+    public static IEditCommand ResetNotes(int first, int last) => Edit("Clear notes", (rhythm, project) =>
+    {
+        if (!Valid(rhythm, first, last))
+            return rhythm;
+        TempoMap map = project.Song.TempoMap;
+        var replacement = new List<RhythmNote>();
+        foreach ((Tick from, Tick to) in Runs(rhythm, first, last))
+        {
+            Tick at = from;
+            while (at < to)
+            {
+                Tick barEnd = map.HasGrid ? Tick.FromBeats(map.FirstBeatOfBar(map.BarAt(at).Bar + 1)) : to;
+                Tick end = barEnd > at ? Tick.Min(barEnd, to) : to;
+                replacement.Add(new RhythmNote(at, end - at, IsRest: true));
+                at = end;
+            }
+        }
+        return rhythm.RemoveRange(first, last - first + 1).InsertRange(first, replacement);
+    });
+
+    /// <summary>The selected notes' spans, joining notes that touch, so gaps between verses aren't filled.</summary>
+    private static List<(Tick From, Tick To)> Runs(ImmutableArray<RhythmNote> rhythm, int first, int last)
+    {
+        var runs = new List<(Tick From, Tick To)>();
+        for (int i = first; i <= last; i++)
+        {
+            if (runs.Count > 0 && runs[^1].To == rhythm[i].Start)
+                runs[^1] = (runs[^1].From, rhythm[i].End);
+            else
+                runs.Add((rhythm[i].Start, rhythm[i].End));
+        }
+        return runs;
+    }
+
+    /// <summary>
+    /// Copied notes: their lengths, rests and timing (slides), with starts relative to the first one, and how long the
+    /// copied stretch is.
+    /// </summary>
+    public sealed record RhythmPattern(ImmutableArray<RhythmNote> Notes, Tick Length);
+
+    /// <summary>Notes <paramref name="first"/>..<paramref name="last"/> of <paramref name="rhythm"/> as a pattern, or null if the range isn't valid.</summary>
+    public static RhythmPattern? Copy(IReadOnlyList<RhythmNote> rhythm, int first, int last)
+    {
+        if (first < 0 || last < first || last >= rhythm.Count)
+            return null;
+        Tick origin = rhythm[first].Start;
+        return new RhythmPattern([.. rhythm.Skip(first).Take(last - first + 1).Select(n => n with { Start = n.Start - origin })], rhythm[last].End - origin);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="pattern"/> starting where note <paramref name="at"/> starts, replacing the notes it
+    /// covers (a note it ends partway through keeps its remainder). It stops at the end of the run of notes it lands in,
+    /// so it never spills into a gap between verses; the last pasted note is cut there if needed.
+    /// </summary>
+    public static IEditCommand Paste(int at, RhythmPattern pattern) => Edit("Paste notes", rhythm =>
+    {
+        if (at < 0 || at >= rhythm.Length || pattern.Notes.IsDefaultOrEmpty)
+            return rhythm;
+        Tick start = rhythm[at].Start;
+        int runEnd = at;
+        while (runEnd + 1 < rhythm.Length && rhythm[runEnd + 1].Start == rhythm[runEnd].End)
+            runEnd++;
+        Tick end = start + Tick.Min(pattern.Length, rhythm[runEnd].End - start);
+
+        var pasted = new List<RhythmNote>();
+        foreach (RhythmNote n in pattern.Notes)
+        {
+            Tick from = start + n.Start;
+            if (from >= end)
+                break;
+            pasted.Add(n with { Start = from, Length = Tick.Min(n.Length, end - from), IsFixed = false, IsDoubtful = false }); // fixed timing belongs to where it was set
+        }
+
+        var result = ImmutableArray.CreateBuilder<RhythmNote>();
+        result.AddRange(rhythm.Take(at));
+        result.AddRange(pasted);
+        foreach (RhythmNote n in rhythm.Skip(at))
+        {
+            if (n.End <= end)
+                continue; // covered by the paste
+            result.Add(n.Start < end ? n with { Start = end, Length = n.End - end } : n);
+        }
+        return result.ToImmutable();
+    });
 
     /// <summary>Replaces the whole rhythm (used when importing).</summary>
     public static IEditCommand SetRhythm(ImmutableArray<RhythmNote> rhythm, string name = "Set rhythm") => Edit(name, _ => rhythm);

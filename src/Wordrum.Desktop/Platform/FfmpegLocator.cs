@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Wordrum.Desktop.Platform;
 
 /// <summary>
@@ -11,8 +9,7 @@ public sealed class FfmpegLocator(string? settingsFile = null)
 {
     private const string ExeName = "ffmpeg.exe";
 
-    private readonly string settingsFile = settingsFile ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Wordrum", "settings.json");
+    private readonly DesktopSettings settings = new(settingsFile);
 
     public string? Find()
     {
@@ -29,8 +26,7 @@ public sealed class FfmpegLocator(string? settingsFile = null)
     {
         if (!File.Exists(path))
             return false;
-        Directory.CreateDirectory(Path.GetDirectoryName(settingsFile)!);
-        File.WriteAllText(settingsFile, JsonSerializer.Serialize(new Dictionary<string, string> { ["ffmpegPath"] = path }));
+        settings.Set("ffmpegPath", path);
         return true;
     }
 
@@ -56,22 +52,9 @@ public sealed class FfmpegLocator(string? settingsFile = null)
         yield return @"C:\ffmpeg\bin\" + ExeName;
     }
 
-    private string? RememberedPath()
-    {
-        try
-        {
-            if (!File.Exists(settingsFile))
-                return null;
-            var settings = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(settingsFile));
-            return settings?.GetValueOrDefault("ffmpegPath");
-        }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
+    private string? RememberedPath() => settings.Get("ffmpegPath");
 
-    private static string? SafeCombine(string folder, string file)
+    internal static string? SafeCombine(string folder, string file)
     {
         try
         {

@@ -471,7 +471,7 @@ public static class LegacyJsonImporter
         if (sung.Count == 0)
             return null;
         var top = sung.GroupBy(note => note.Colour, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).First();
-        return top.Count() >= sung.Count * 0.4 && TryParseRgb(top.Key, out var rgb) && Saturation(rgb) < 0.25 ? top.Key : null;
+        return top.Count() >= sung.Count * 0.4 && TryParseRgb(top.Key, out var rgb) && IsNearlyGrey(rgb) ? top.Key : null;
     }
 
     private static bool IsPlain(string colour, string? dominant)
@@ -495,10 +495,12 @@ public static class LegacyJsonImporter
         return true;
     }
 
-    private static double Saturation((int R, int G, int B) rgb)
+    // Judged by chroma (how far apart the channels are), not HSV saturation, which calls near-black colours such as
+    // #080c11 saturated when they look black.
+    private static bool IsNearlyGrey((int R, int G, int B) rgb)
     {
         int max = Math.Max(rgb.R, Math.Max(rgb.G, rgb.B)), min = Math.Min(rgb.R, Math.Min(rgb.G, rgb.B));
-        return max == 0 ? 0 : (max - min) / (double)max;
+        return max - min < 0x30 || max < 0x30;
     }
 
     // ---------- Values ----------

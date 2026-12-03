@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Editing;
 using Wordrum.Core.Model;
@@ -42,6 +43,28 @@ public sealed partial class ProjectStageViewModel : ObservableObject
     }
 
     public ProjectWorkspace Workspace { get; }
+
+    // ---------- Stem separation (Demucs on desktop) ----------
+
+    /// <summary>This platform can separate stems itself (false in the browser).</summary>
+    public bool CanSeparate => Workspace.StemSeparator is not null;
+
+    /// <summary>Where the separator is, or how to install it.</summary>
+    public string SeparatorStatus => Workspace.StemSeparator?.Status ?? "";
+
+    public bool SeparatorMissing => Workspace.StemSeparator is { IsAvailable: false };
+
+    [RelayCommand]
+    private async Task LocateSeparatorAsync()
+    {
+        if (Workspace.Ui is not { } ui || Workspace.StemSeparator is not { } separator)
+            return;
+        Workspace.Report(await separator.LocateAsync(ui.StorageProvider)
+            ? separator.Status
+            : "That isn't Demucs: choose demucs.exe, or the python.exe Demucs was installed into.");
+        OnPropertyChanged(nameof(SeparatorStatus));
+        OnPropertyChanged(nameof(SeparatorMissing));
+    }
 
     partial void OnNameChanged(string value)
     {

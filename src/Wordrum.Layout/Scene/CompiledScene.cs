@@ -69,8 +69,10 @@ public sealed record CompiledScene(
 }
 
 /// <summary>
-/// The beat ruler's look: where the strip is on the canvas, its colours, and the typefaces for its numbers. What it
-/// shows (the active row's beats and syllables) is worked out each frame.
+/// The beat ruler's look: a grid behind the active row (<see cref="RulerLook.Grid"/>) or a strip along the bottom; where
+/// the strip is on the canvas, the colours, and the typefaces for its numbers. <see cref="TextSize"/> (the lyrics' base
+/// font size, in canvas units) is what the grid is measured in. What it shows (the active row's beats and syllables) is
+/// worked out each frame.
 /// </summary>
 public sealed record RulerStyle(
     SKRect Strip,
@@ -86,7 +88,10 @@ public sealed record RulerStyle(
     SKColor Playhead,
     SKTypeface LabelFace,
     SKTypeface BarLabelFace,
-    bool BarNumbers = false);
+    bool BarNumbers = false,
+    RulerLook Look = RulerLook.Strip,
+    SyllableMark Marks = SyllableMark.Tick,
+    float TextSize = 72);
 
 /// <summary>
 /// Beat lines behind the text, every <see cref="Spacing"/> beats of the active row: their colour and thickness in canvas
@@ -107,6 +112,7 @@ public readonly record struct SyllableTiming(SyllableId Id, double LeadInStart, 
 /// </summary>
 /// <param name="IndexInSection">The row's number within its section, from 0 (what a pinned row refers to).</param>
 /// <param name="StartBeat">The row's first beat (song beats), at grid x <paramref name="StartX"/>.</param>
+/// <param name="Width">How many beats the row holds, from <paramref name="StartBeat"/>.</param>
 public sealed record CompiledRow(
     int Index,
     SectionId Section,
@@ -117,8 +123,12 @@ public sealed record CompiledRow(
     ImmutableArray<int> Runs,
     ImmutableArray<int> Bands,
     double StartBeat = 0,
-    double StartX = 0)
+    double StartX = 0,
+    double Width = 0)
 {
+    /// <summary>Whether the row holds song beat <paramref name="beat"/> (its last beat's end belongs to the next row).</summary>
+    public bool Holds(double beat) => beat >= StartBeat - 1e-9 && beat < StartBeat + Width - 1e-9;
+
     /// <summary>The grid x at which this row shows song beat <paramref name="beat"/>.</summary>
     public double XOf(double beat) => StartX + (beat - StartBeat);
 
@@ -168,10 +178,12 @@ public sealed record RhymeBand(int Run, RhymeGroupId Group, SKRect Rect, SKColor
 public sealed record LayoutIssue(string Message, WordId? Word = null, SectionId? Section = null);
 
 /// <summary>
-/// The drum hits to show, in time order, with each voice's effect already resolved. <see cref="LongestLifetime"/> lets
-/// a frame find the effects still running with one range lookup.
+/// The drum overlay's hits, in time order, with each voice's symbol already resolved. <see cref="LongestLifetime"/> (in
+/// seconds) lets a frame find the symbols still on screen with one range lookup. <see cref="TextSize"/> is the lyrics'
+/// base font size in canvas units, the unit symbols are sized and placed in.
 /// </summary>
-public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime)
+/// <param name="Loop">Draw each hit on every row of its section that shows its beat on screen, as the lyrics' loop mode does.</param>
+public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime, float TextSize, bool Loop = false)
 {
     /// <summary>Index of the first event at or after <paramref name="seconds"/>.</summary>
     public int FirstAtOrAfter(double seconds)
@@ -190,7 +202,9 @@ public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestL
 }
 
 /// <summary>
-/// One drum hit's effect: when it starts, the hit's song beat (for anchoring on the active row), its velocity, the
-/// voice's effect and colour, and a seed for its random variation (from the hit's id, so it's the same every time).
+/// One drum hit in the overlay: when it plays and when its symbol is gone (<see cref="EndSeconds"/>), the hit's song
+/// beat (where it goes across, on the row holding that beat), its velocity, its voice's symbol and colour, and how
+/// many rows the user moved it from its default row (<see cref="RowShift"/>).
 /// </summary>
-public readonly record struct DrumEvent(double Seconds, double Beat, DrumHitId Hit, DrumVoiceId Voice, float Velocity, DrumEffect Effect, SKColor Colour, ulong Seed);
+/// <param name="WordColour">The colour of the word being sung as the hit plays (its rhyme colour, or its text colour), or null when no word is.</param>
+public readonly record struct DrumEvent(double Seconds, double EndSeconds, double Beat, DrumHitId Hit, DrumVoiceId Voice, float Velocity, DrumSymbol Symbol, SKColor Colour, int RowShift = 0, SKColor? WordColour = null);

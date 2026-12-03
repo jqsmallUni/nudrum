@@ -29,6 +29,8 @@ public sealed class RhythmGrid : Control
     private static readonly IPen RestPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#3A3A3A")), 1, new ImmutableDashStyle([3, 3], 0));
     private static readonly IPen SelectedPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#D05D3F")), 2);
     private static readonly IBrush StressBrush = new ImmutableSolidColorBrush(Color.Parse("#F2B84B"));
+    private static readonly IPen DoubtfulPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#F08A24")), 2, new ImmutableDashStyle([2, 2], 0));
+    private static readonly IBrush FixedBrush = new ImmutableSolidColorBrush(Color.Parse("#5CC8B0"));
     private static readonly IPen FlagPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#F5A742")), 2);
     private static readonly IPen GridPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#1E1E1E")), 1);
     private static readonly IPen BarPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#333333")), 1);
@@ -178,8 +180,24 @@ public sealed class RhythmGrid : Control
                 // Stressed syllables carry an amber bar along the top of their note.
                 if (cell.Stressed && firstPiece)
                     context.FillRectangle(StressBrush, new Rect(rect.Left + 2, rect.Top + 1, Math.Max(0, rect.Width - 4), 3), 1.5f);
+                // A note the aligner wasn't sure of has an orange dashed outline: worth checking by ear.
+                if (note.IsDoubtful && !note.IsFixed && !selected)
+                    context.DrawRectangle(null, DoubtfulPen, rect.Deflate(2), 3, 3);
                 if (selected)
                     context.DrawRectangle(null, SelectedPen, rect.Deflate(1), 3, 3);
+                // A fixed note (its timing set by hand; aligning again keeps it) has a teal corner.
+                if (note.IsFixed && firstPiece && rect.Width > 10)
+                {
+                    var corner = new StreamGeometry();
+                    using (StreamGeometryContext g = corner.Open())
+                    {
+                        g.BeginFigure(new Point(rect.Right - 9, rect.Top + 1), true);
+                        g.LineTo(new Point(rect.Right - 1, rect.Top + 1));
+                        g.LineTo(new Point(rect.Right - 1, rect.Top + 9));
+                        g.EndFigure(true);
+                    }
+                    context.DrawGeometry(FixedBrush, null, corner);
+                }
                 if (cell.Flagged && firstPiece)
                     context.DrawLine(FlagPen, new Point(rect.Left + 3, rect.Bottom - 3), new Point(rect.Right - 3, rect.Bottom - 3));
                 if (firstPiece && rect.Width > 8)
@@ -286,11 +304,30 @@ public sealed class RhythmGrid : Control
             case Key.Right:
                 vm.Nudge(shift ? 10 : 1);
                 break;
+            case Key.A when ctrl:
+                vm.SelectAll();
+                break;
+            case Key.C when ctrl:
+                vm.CopySelection();
+                break;
+            case Key.V when ctrl:
+                vm.PasteAtSelection();
+                break;
+            case Key.Delete:
+            case Key.Back:
+                vm.ResetSelection();
+                break;
             case Key.R:
                 vm.ToggleRest();
                 break;
             case Key.S when !ctrl:
                 vm.ToggleSelectionStress();
+                break;
+            case Key.F when !ctrl:
+                vm.ToggleFixed();
+                break;
+            case Key.N when !ctrl:
+                vm.SelectDoubtful(shift ? -1 : 1);
                 break;
             case Key.Escape:
                 vm.Select(-1, false);

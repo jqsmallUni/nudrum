@@ -93,8 +93,29 @@ public sealed class WasapiAudioOutput : IAudioOutput
             if (baseSeconds >= provider.DurationSeconds)
                 SeekLocked(0);
 
-            device ??= CreateDevice(provider);
-            device.Play();
+            // Opening the device fails now and then (AUDCLNT_E_ENDPOINT_CREATE_FAILED, 0x8889000F) when the default
+            // output has just changed or is busy, such as Bluetooth headphones connecting: one retry on a fresh device
+            // usually gets it. If not, the error goes to the caller (Transport reports it instead of crashing).
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    device ??= CreateDevice(provider);
+                    device.Play();
+                    return;
+                }
+                catch (Exception e) when (attempt == 1 && e is System.Runtime.InteropServices.COMException or InvalidOperationException)
+                {
+                    DebugOutput.WriteLine($"Opening the audio output failed, trying again: {e.Message}");
+                    DisposeDevice();
+                    Thread.Sleep(150);
+                }
+                catch
+                {
+                    DisposeDevice();
+                    throw;
+                }
+            }
         }
     }
 
@@ -121,7 +142,7 @@ public sealed class WasapiAudioOutput : IAudioOutput
             bool wasPlaying = device?.PlaybackState == PlaybackState.Playing;
             SeekLocked(seconds);
             if (wasPlaying)
-                device!.Play();
+                Play();
         }
     }
 
@@ -175,7 +196,15 @@ public sealed class WasapiAudioOutput : IAudioOutput
     private WasapiOut CreateDevice(BufferSampleProvider source)
     {
         var created = new WasapiOut(NAudio.CoreAudioApi.AudioClientShareMode.Shared, LatencyMilliseconds);
-        created.Init(source);
+        try
+        {
+            created.Init(source);
+        }
+        catch
+        {
+            created.Dispose();
+            throw;
+        }
         created.PlaybackStopped += OnPlaybackStopped;
         return created;
     }

@@ -16,19 +16,73 @@ public static class TempoMapCommands
     /// <summary>Why applying <paramref name="change"/> to <paramref name="map"/> would be rejected, or null if it's fine.</summary>
     public static string? Check(TempoMap map, Func<TempoMap, TempoMap> change) => change(map).FindProblem();
 
-    /// <summary>One beat section at <paramref name="bpm"/> from <paramref name="downbeatSeconds"/> to the end of the audio, keeping the time signature.</summary>
-    public static IEditCommand Generate(double bpm, double downbeatSeconds, double durationSeconds) => Edit("Generate beat grid", map =>
+    /// <summary>
+    /// One beat section at <paramref name="bpm"/> from <paramref name="downbeatSeconds"/> to the end of the audio, keeping
+    /// the time signature. A placeholder grid is <see cref="Source.Auto"/>, so beat detection may replace it.
+    /// </summary>
+    public static IEditCommand Generate(double bpm, double downbeatSeconds, double durationSeconds, Source source = Source.Manual) => Edit("Generate beat grid", map =>
     {
         BeatSection? first = map.HasGrid ? map.Sections[0] : null;
         int numerator = first?.Numerator ?? TempoMap.DefaultNumerator;
         bpm = Math.Clamp(bpm, TempoMap.MinimumBpm, TempoMap.MaximumBpm);
         int bars = TempoMap.BarsToCover(downbeatSeconds, bpm, numerator, durationSeconds);
-        return new TempoMap { Sections = [BeatSection.FromBpm(downbeatSeconds, bpm, numerator, first?.Denominator ?? TempoMap.DefaultDenominator, bars)] };
+        return new TempoMap { Sections = [BeatSection.FromBpm(downbeatSeconds, bpm, numerator, first?.Denominator ?? TempoMap.DefaultDenominator, bars) with { Source = source }] };
     });
 
-    /// <summary>Changes one beat section (tempo, downbeat, time signature, bars).</summary>
+    /// <summary>
+    /// Applies a detected grid (Docs/PLAN.md §7): every automatic section is replaced by <paramref name="detected"/>, and
+    /// manual sections stay as they are, with detected sections cut back in whole bars so they don't overlap them. With
+    /// <paramref name="keepManual"/> false the detected grid replaces everything.
+    /// </summary>
+    public static IEditCommand ApplyDetected(IReadOnlyList<BeatSection> detected, bool keepManual = true, string name = "Detect beats") => Edit(name, map =>
+    {
+        if (detected.Count == 0)
+            return map;
+        List<BeatSection> manual = keepManual ? map.Sections.Where(s => s.Source == Source.Manual).ToList() : [];
+        var sections = new List<BeatSection>(manual);
+        foreach (BeatSection section in detected)
+            sections.AddRange(OutsideOf(section with { Source = Source.Auto }, manual));
+        sections.Sort((a, b) => a.DownbeatSeconds.CompareTo(b.DownbeatSeconds));
+        return sections.Count == 0 ? map : new TempoMap { Sections = [.. sections] };
+    });
+
+    /// <summary>The whole bars of <paramref name="section"/> that don't overlap any of <paramref name="others"/>.</summary>
+    internal static List<BeatSection> OutsideOf(BeatSection section, IReadOnlyList<BeatSection> others)
+    {
+        const double epsilon = 1e-6;
+        var pieces = new List<BeatSection> { section };
+        foreach (BeatSection other in others)
+        {
+            var next = new List<BeatSection>();
+            foreach (BeatSection piece in pieces)
+            {
+                if (piece.EndSeconds <= other.DownbeatSeconds + epsilon || piece.DownbeatSeconds >= other.EndSeconds - epsilon)
+                {
+                    next.Add(piece);
+                    continue;
+                }
+                double bar = piece.Numerator * piece.BeatSeconds;
+                int barsBefore = (int)Math.Floor((other.DownbeatSeconds - piece.DownbeatSeconds) / bar + epsilon);
+                if (barsBefore >= 1)
+                    next.Add(piece with { Bars = barsBefore });
+                int firstBarAfter = (int)Math.Ceiling((other.EndSeconds - piece.DownbeatSeconds) / bar - epsilon);
+                if (firstBarAfter < piece.Bars)
+                    next.Add(piece with { DownbeatSeconds = piece.DownbeatSeconds + firstBarAfter * bar, Bars = piece.Bars - firstBarAfter });
+            }
+            pieces = next;
+        }
+        return pieces;
+    }
+
+    /// <summary>Changes one beat section (tempo, downbeat, time signature, bars). An edited section becomes manual, so detection keeps it.</summary>
     public static IEditCommand UpdateSection(int index, Func<BeatSection, BeatSection> update, string name = "Edit beat section") =>
-        Edit(name, map => index >= 0 && index < map.Sections.Length ? map.WithSection(index, update(map.Sections[index])) : map);
+        Edit(name, map =>
+        {
+            if (index < 0 || index >= map.Sections.Length)
+                return map;
+            BeatSection before = map.Sections[index], after = update(before);
+            return after == before ? map : map.WithSection(index, after with { Source = Source.Manual });
+        });
 
     /// <summary>Adds a section whose downbeat is where the last one ends, with the same tempo and time signature.</summary>
     public static IEditCommand AddSection(int bars = DefaultNewSectionBars) => Edit("Add beat section", map =>

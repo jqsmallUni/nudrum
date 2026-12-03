@@ -25,22 +25,22 @@ public class ProjectSerializerTests
     }
 
     [Fact]
-    public void Drum_effects_are_saved_per_voice_and_old_files_get_the_defaults()
+    public void Drum_symbols_are_saved_per_voice_and_old_files_get_the_defaults()
     {
         Project project = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(Project.CreateNew("Song"));
         DrumVoiceId kick = project.Song.Drums.Kit[0].Id;
-        project = Wordrum.Core.Editing.DrumCommands.SetEffect(kick, e => e with { Kind = DrumEffectKind.Particles, AnchorY = DrumAnchorY.Fixed }).Apply(project);
+        project = Wordrum.Core.Editing.DrumCommands.SetSymbol(kick, s => s with { Shape = DrumSymbolShape.Star, LifetimeBeats = 6 }).Apply(project);
 
         string json = ProjectSerializer.Serialize(project);
-        DrumEffect loaded = ProjectSerializer.Deserialize(json).Visualisation.Look.DrumDisplay.Effects[kick];
-        Assert.Equal((DrumEffectKind.Particles, DrumAnchorY.Fixed), (loaded.Kind, loaded.AnchorY));
-        Assert.Contains("\"particles\"", json, StringComparison.OrdinalIgnoreCase);
+        DrumSymbol loaded = ProjectSerializer.Deserialize(json).Visualisation.Look.DrumOverlay.Symbols[kick];
+        Assert.Equal((DrumSymbolShape.Star, 6.0), (loaded.Shape, loaded.LifetimeBeats));
+        Assert.Contains("\"star\"", json, StringComparison.OrdinalIgnoreCase);
 
         JsonObject root = JsonNode.Parse(json)!.AsObject();
-        root["project"]!["visualisation"]!["look"]!.AsObject().Remove("drumDisplay");
-        DrumDisplay missing = ProjectSerializer.Deserialize(root.ToJsonString()).Visualisation.Look.DrumDisplay;
+        root["project"]!["visualisation"]!["look"]!.AsObject().Remove("drumOverlay");
+        DrumOverlay missing = ProjectSerializer.Deserialize(root.ToJsonString()).Visualisation.Look.DrumOverlay;
         Assert.True(missing.Visible);
-        Assert.Empty(missing.Effects);
+        Assert.Empty(missing.Symbols);
     }
 
     [Fact]

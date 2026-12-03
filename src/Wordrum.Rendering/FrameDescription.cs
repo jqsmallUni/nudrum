@@ -36,34 +36,62 @@ public sealed class FrameDescription
     /// <summary>Beat lines across the whole height, drawn first (behind everything else).</summary>
     public List<LineItem> Lines { get; } = [];
 
-    /// <summary>Drum effects, drawn behind the text (the drums layer).</summary>
-    public List<EffectItem> Effects { get; } = [];
+    /// <summary>The drum overlay's symbols, drawn over the text and under the beat ruler (the drums layer).</summary>
+    public List<SymbolItem> Symbols { get; } = [];
     public List<BandItem> Bands { get; } = [];
     public List<GlyphItem> Glyphs { get; } = [];
 
     /// <summary>The beat ruler along the bottom, drawn over everything; null when it's hidden.</summary>
     public RulerFrame? Ruler { get; set; }
 
+    /// <summary>The grid ruler (behind the text), when the ruler is a grid; null otherwise.</summary>
+    public GridFrame? Grid { get; set; }
+
     /// <summary>Shapes drawn over the text, such as a typewriter's cursor.</summary>
     public List<BandItem> Overlays { get; } = [];
     public List<HitRegion> Hits { get; } = [];
 }
 
-/// <summary>The shapes drum effects are made of.</summary>
-public enum EffectShape
+/// <summary>
+/// One drum symbol, in canvas units: <see cref="Size"/> is its height (a dot's diameter, a square's side, a diamond's or
+/// star's point to point). An outline is drawn instead of a fill when <see cref="Outline"/> is set, and with
+/// <see cref="Invert"/> it's a difference blend, inverting what's behind it.
+/// </summary>
+public readonly record struct SymbolItem(DrumSymbolShape Shape, SKPoint Centre, float Size, bool Outline, SKColor Colour, float Alpha, bool Invert, DrumHitId Hit = default)
 {
-    /// <summary>A filled circle fading from its colour at the centre to clear at <see cref="EffectItem.Radius"/>.</summary>
-    Glow,
+    /// <summary>How far it's turned, in degrees clockwise.</summary>
+    public float Rotation { get; init; }
 
-    /// <summary>A circle's outline, <see cref="EffectItem.Stroke"/> thick.</summary>
-    Ring,
+    /// <summary>A glow around it in its colour: how strong (0..1) and how far it spreads (canvas units).</summary>
+    public float Glow { get; init; }
+    public float GlowRadius { get; init; }
 
-    /// <summary>A small filled circle.</summary>
-    Dot
+    /// <summary>How soft its edges are (a blur, canvas units).</summary>
+    public float Blur { get; init; }
 }
 
-/// <summary>One shape of a drum effect, in canvas units.</summary>
-public readonly record struct EffectItem(EffectShape Shape, SKPoint Centre, float Radius, float Stroke, SKColor Colour, float Alpha);
+/// <summary>
+/// The grid ruler this frame: faded beat lines behind the active row, and below its words the syllables' marks and the
+/// beat numbers. Drawn behind the text.
+/// </summary>
+public sealed class GridFrame
+{
+    public List<GridLineItem> Lines { get; } = [];
+    public List<MarkItem> Marks { get; } = [];
+    public List<LabelItem> Labels { get; } = [];
+}
+
+/// <summary>
+/// An upright line from <see cref="Top"/> to <see cref="Bottom"/>, fading in from clear over <see cref="Fade"/> of its
+/// length at each end.
+/// </summary>
+public readonly record struct GridLineItem(float X, float Top, float Bottom, float Width, SKColor Colour, float Fade);
+
+/// <summary>
+/// A syllable's mark below the words, centred on (<see cref="X"/>, <see cref="Y"/>): a rounded tick or a diamond,
+/// <see cref="Width"/> by <see cref="Height"/> (already scaled for its entrance), with an optional glow.
+/// </summary>
+public readonly record struct MarkItem(SyllableMark Shape, float X, float Y, float Width, float Height, SKColor Colour, float Alpha, float Glow, float GlowRadius);
 
 /// <summary>A vertical line from the top of the canvas to the bottom.</summary>
 public readonly record struct LineItem(float X, SKColor Colour, float Thickness);

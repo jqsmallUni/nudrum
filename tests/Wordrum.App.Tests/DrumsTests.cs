@@ -1,3 +1,5 @@
+using Wordrum.Analysis.Drums;
+using Wordrum.Core;
 using Wordrum.App.Stages.Drums;
 using Wordrum.Core.Model;
 using Wordrum.Core.Time;
@@ -126,32 +128,33 @@ public class DrumsTests
     }
 
     [Fact]
-    public async Task The_drum_effects_inspector_edits_the_picked_voice_and_opens_the_drums_page()
+    public async Task The_drum_overlay_inspector_edits_the_picked_voice_and_opens_the_drums_page()
     {
         MainViewModel vm = await OpenAsync();
-        var effects = vm.DrumEffects;
-        Assert.False(effects.HasKit);
+        var overlay = vm.DrumOverlay;
+        Assert.False(overlay.HasKit);
         vm.Drums.AddDefaultKitCommand.Execute(null);
 
-        Assert.Equal(["Kick", "Snare", "Hi-hat"], effects.Voices.Select(v => v.Name));
-        Assert.Equal("Kick", effects.SelectedVoice!.Name);                 // the first voice is picked
-        Assert.Equal(DrumEffectKind.Shockwave, effects.Kind.Value);          // a kick's default
-        Assert.False(effects.HasOwnEffect);
+        Assert.Equal(["Kick", "Snare", "Hi-hat"], overlay.Voices.Select(v => v.Name));
+        Assert.Equal("Kick", overlay.SelectedVoice!.Name);                  // the first voice is picked
+        Assert.Equal(DrumSymbolShape.Dot, overlay.Shape.Value);              // a kick's default
+        Assert.Equal(4, overlay.YPercent);                                   // on the baseline
+        Assert.False(overlay.HasOwnSymbol);
 
-        effects.SelectedVoice = effects.Voices[1];
-        effects.Kind = Wordrum.App.Stages.Visualise.DrumEffectsViewModel.Kinds.Single(k => k.Value == DrumEffectKind.Particles);
-        effects.SizePercent = 20;
-        effects.AnchorX = Wordrum.App.Stages.Visualise.DrumEffectsViewModel.HorizontalAnchors.Single(a => a.Value == DrumAnchorX.Fixed);
-        DrumEffect snare = vm.Workspace.Project!.Visualisation.Look.DrumDisplay.Effects[effects.Voices[1].Id];
-        Assert.Equal((DrumEffectKind.Particles, 0.2, DrumAnchorX.Fixed), (snare.Kind, snare.Size, snare.AnchorX));
-        Assert.True(effects.IsParticles && effects.IsFixedX && effects.HasOwnEffect);
-        Assert.Equal(effects.Voices[1].Colour, effects.Colour);              // the voice's colour until one is picked
+        overlay.SelectedVoice = overlay.Voices[1];
+        overlay.Shape = Wordrum.App.Stages.Visualise.DrumOverlayViewModel.Shapes.Single(k => k.Value == DrumSymbolShape.Star);
+        overlay.LifetimeBeats = 2;
+        overlay.InVelocityXPercent = -50;
+        DrumSymbol snare = vm.Workspace.Project!.Visualisation.Look.DrumOverlay.Symbols[overlay.Voices[1].Id];
+        Assert.Equal((DrumSymbolShape.Star, 2.0, -0.5), (snare.Shape, snare.LifetimeBeats, snare.InVelocityX));
+        Assert.True(snare.Invert && snare.Glow > 0);                         // the snare's default look is kept
+        Assert.Equal("#FFFFFF", overlay.Colour);                           // the snare's default colour, from the designs
 
         vm.Workspace.Undo();
-        Assert.Equal(DrumAnchorX.Random, effects.AnchorX.Value);
-        Assert.Equal("Snare", effects.SelectedVoice!.Name);                 // the pick survives edits
+        Assert.Equal(113, overlay.InVelocityXPercent);                       // back to the default
+        Assert.Equal("Snare", overlay.SelectedVoice!.Name);                 // the pick survives edits
 
-        effects.OpenDrumsPageCommand.Execute(null);
+        overlay.OpenDrumsPageCommand.Execute(null);
         Assert.Equal(Wordrum.App.Shell.AppPage.Drums, vm.CurrentPage);
     }
 
@@ -162,5 +165,107 @@ public class DrumsTests
         var lyrics = Wordrum.App.Stages.Export.ExportViewModel.PaintFor(Wordrum.App.Stages.Export.ExportLayer.LyricsOnly, transparent: false);
         Assert.Equal((false, false, true), (drums.Background, drums.Lyrics, drums.Drums));
         Assert.Equal((true, true, false), (lyrics.Background, lyrics.Lyrics, lyrics.Drums));
+    }
+
+    [Fact]
+    public async Task Detect_drums_puts_detected_hits_on_the_grid_keeps_hand_placed_ones_and_undoes_in_one_step()
+    {
+        // 120 BPM from 0.5 s: a kick (a 60 Hz thump) on every beat and a hat (high-passed noise) on every off-beat.
+        const int rate = 44100;
+        var samples = new float[rate * 5];
+        var noise = new Random(5);
+        for (int k = 0; k < 16; k++)
+        {
+            int start = (int)((0.5 + k * 0.25) * rate);
+            double previous = 0;
+            for (int i = 0; i < rate / 2 && start + i < samples.Length; i++)
+            {
+                double n = noise.NextDouble() * 2 - 1;
+                samples[start + i] += (float)(k % 2 == 0
+                    ? Math.Sin(2 * Math.PI * 60 * i / rate) * Math.Exp(-i / (rate * 0.08))
+                    : 0.3 * (n - previous) * Math.Exp(-i / (rate * 0.015)));
+                previous = n;
+            }
+        }
+        Project song = Project.CreateNew("Song") with
+        {
+            Song = new Song
+            {
+                Audio = new AudioSource { Path = "audio/song.wav", DurationSeconds = 5, SampleRate = rate },
+                TempoMap = TempoMap.Constant(120, downbeatSeconds: 0.5, bars: 2)
+            }
+        };
+        var platform = new FakePlatform(new InMemoryProjectStorage(song));
+        platform.Decoder.Audio = new Wordrum.Audio.DecodedAudio(rate, 1, samples);
+        var vm = new MainViewModel(platform);
+        await vm.Workspace.OpenStartupProjectAsync();
+        DrumsViewModel drums = vm.Drums;
+        drums.AddDefaultKitCommand.Execute(null);
+        DrumVoiceId snare = drums.Voices[1].Id;
+        drums.AddHitAt(snare, Tick.FromBeats(1), snap: true);                 // hand-placed
+
+        await drums.DetectDrumsCommand.ExecuteAsync(null);
+
+        Drums result = vm.Workspace.Project!.Song.Drums;
+        DrumVoiceId kick = drums.Voices[0].Id, hat = drums.Voices[2].Id;
+        Tick[] Auto(DrumVoiceId voice) => [.. result.Hits.Where(h => h.VoiceId == voice && h.Source == Source.Auto).Select(h => h.At)];
+        Assert.Equal(Enumerable.Range(0, 8).Select(b => Tick.FromBeats(b)), Auto(kick));
+        Assert.Equal(Enumerable.Range(0, 8).Select(b => Tick.FromBeats(b + 0.5)), Auto(hat));
+        Assert.Contains(result.Hits, h => h.VoiceId == snare && h.Source == Source.Manual);
+        Assert.All(result.Hits.Where(h => h.Source == Source.Auto), h => Assert.NotNull(h.DetectedSeconds));
+        Assert.Contains("Detected 8 kick, 8 hi-hat in the mix with Built-in", vm.Workspace.Status);
+        Assert.Equal("signal", drums.SelectedDetector.Transcriber.Info.Id);       // no trained model on this platform
+        Assert.Contains("hand-placed", vm.Workspace.Status);
+
+        vm.Workspace.Undo();
+        Assert.Single(vm.Workspace.Project!.Song.Drums.Hits);
+    }
+
+    private sealed class FakeTranscriber(params DetectedHit[] hits) : Wordrum.App.Platform.IDrumTranscriber
+    {
+        public Wordrum.App.Platform.DrumTranscriberInfo Info { get; } = new("fake", "Fake model", "A test model.", "CC BY-NC-SA 4.0", CommercialUseAllowed: false, ReportsProgress: false);
+        public bool IsAvailable => true;
+        public string Status => "Ready.";
+        public bool FollowPatternByDefault => false;
+        public Task<IReadOnlyList<Wordrum.Analysis.Drums.DetectedHit>> TranscribeAsync(Wordrum.Audio.DecodedAudio audio, Wordrum.App.Platform.DrumTranscriptionContext context,
+            IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Wordrum.Analysis.Drums.DetectedHit>>(hits);
+    }
+
+    [Fact]
+    public async Task A_trained_model_is_picked_first_flagged_non_commercial_and_only_kick_snare_and_hihat_are_kept()
+    {
+        Project song = Project.CreateNew("Song") with
+        {
+            Song = new Song
+            {
+                Audio = new AudioSource { Path = "audio/song.wav", DurationSeconds = 10, SampleRate = 1000 },
+                TempoMap = TempoMap.Constant(120, downbeatSeconds: 0.5, bars: 4)
+            }
+        };
+        var platform = new FakePlatform(new InMemoryProjectStorage(song));
+        platform.DrumTranscribers = [new FakeTranscriber(
+            new(0.5, Wordrum.Analysis.Drums.DetectedDrum.Kick, 1f),
+            new(1.0, Wordrum.Analysis.Drums.DetectedDrum.Snare, 1f),
+            new(1.25, Wordrum.Analysis.Drums.DetectedDrum.HiHat, 0.5f),
+            new(1.5, Wordrum.Analysis.Drums.DetectedDrum.Tom, 1f),
+            new(2.0, Wordrum.Analysis.Drums.DetectedDrum.Cymbal, 1f))];
+        var vm = new MainViewModel(platform);
+        await vm.Workspace.OpenStartupProjectAsync();
+        DrumsViewModel drums = vm.Drums;
+
+        Assert.Equal(["fake", "signal"], drums.Detectors.Select(d => d.Transcriber.Info.Id));
+        Assert.Equal("fake", drums.SelectedDetector.Transcriber.Info.Id);
+        Assert.True(drums.DetectorIsNonCommercial);
+        Assert.Contains("non-commercial", drums.SelectedDetector.Title);
+        Assert.False(drums.FollowPattern);                        // a trained model keeps its fills
+
+        await drums.DetectDrumsCommand.ExecuteAsync(null);
+
+        Assert.Equal(["Kick", "Snare", "Hi-hat"], drums.Voices.Select(v => v.Name));   // no toms or cymbals lanes
+        Assert.Equal(3, vm.Workspace.Project!.Song.Drums.Hits.Length);
+
+        drums.SelectedDetector = drums.Detectors[1];
+        Assert.True(drums.FollowPattern);                         // the built-in detector filters by default
+        Assert.False(drums.DetectorIsNonCommercial);
     }
 }

@@ -457,6 +457,29 @@ public sealed partial class VerseSelectionViewModel : ObservableObject
     [RelayCommand]
     private void ClearSelection() => Selection.Set([]);
 
+    /// <summary>
+    /// Suggests rhyme groups for every verse by vowel sound, as one undoable edit. Replaces earlier suggestions;
+    /// syllables you put in a group stay where they are.
+    /// </summary>
+    [RelayCommand]
+    private void SuggestRhymes()
+    {
+        if (workspace.Project is not { } project)
+            return;
+        var suggestions = Workspace.RhymeSuggestions.For(project, display.SharedWords);
+        int members = suggestions.Sum(s => s.Members.Count);
+        bool changed = Execute(VerseCommands.ApplyRhymeSuggestions(suggestions));
+        workspace.Report(suggestions.Count == 0
+            ? "No rhymes found to suggest: they need stressed syllables with the same vowel within two bars."
+            : changed
+                ? $"Suggested {suggestions.Count} rhyme group{(suggestions.Count == 1 ? "" : "s")} ({members} syllables). Your own groups are kept; Undo takes the suggestions back."
+                : "The suggestions are already applied.");
+    }
+
+    /// <summary>Takes out every suggested (automatic) rhyme member, keeping the ones you placed.</summary>
+    [RelayCommand]
+    private void ClearSuggestedRhymes() => Execute(VerseCommands.ClearSuggestedRhymes());
+
     public bool Execute(IEditCommand command) => workspace.Execute(command);
 
     /// <summary>

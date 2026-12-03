@@ -30,7 +30,12 @@
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="4,0,0,6">
               <TextBlock Classes="strong" Text="Rhythm" VerticalAlignment="Center" />
               <TextBlock Classes="caption" VerticalAlignment="Center"
-                         Text="2–9 split · 1 merge · 0/R rest · S stress · ←/→ timing (Shift ×10) · Ctrl+←/→ select · double-click rest" />
+                         Text="2–9 split · 1 merge · 0/R rest · S stress · ←/→ timing (Shift ×10) · F fix · N next doubtful · Ctrl+←/→ select · Ctrl+A all · Ctrl+C / Ctrl+V copy, paste · Del clear · double-click rest" />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="4,0,0,6"
+                        IsVisible="{Binding Workspace.VocalAligner, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <Button Content="Align to vocal" Command="{Binding Workspace.AlignVerseCommand}" Padding="10,3"
+                      ToolTip.Tip="Times the verse at the playhead against the vocal stem (or the mix) and rewrites its rhythm: each note on the nearest sixteenth or triplet, with its timing (slide) set to where it's sung. A verse still on its starting rhythm (a note per bar) also finds which lyrics lines it sings and takes them; a verse with a written rhythm keeps its syllables. Notes you fixed (teal corner; changing a note's timing fixes it) stay put and the rest is aligned around them, so fixing a mistake and aligning again corrects the syllables it pulled out of place. Pick the verse with the buttons below first. Undo puts the rhythm back." />
             </StackPanel>
             <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Verses}" Margin="4,0,0,6">
               <ItemsControl.ItemsPanel>
@@ -97,6 +102,8 @@
                 <Button Content="Copy prev." Command="{Binding CopyPreviousCommand}" ToolTip.Tip="Take the timing of the note before the selection" />
                 <Button Content="Reset" Command="{Binding ResetSlideCommand}" ToolTip.Tip="Back on the grid" />
               </UniformGrid>
+              <Button Content="Fix / unfix timing" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding ToggleFixedCommand}"
+                      ToolTip.Tip="Fixed notes (teal corner) keep their timing when the verse is aligned to the vocal again, and the other syllables are aligned around them. Changing a note's timing fixes it. (F)" />
             </StackPanel>
           </Expander>
 

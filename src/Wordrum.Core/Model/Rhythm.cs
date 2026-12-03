@@ -12,7 +12,17 @@ namespace Wordrum.Core.Model;
 /// How far the singer is off the grid here, in ticks (a fraction of a beat; negative is early). The note keeps its
 /// written position; it is sung at <c>Start + Slide</c>.
 /// </param>
-public sealed record RhythmNote(Tick Start, Tick Length, bool IsRest = false, Tick Slide = default)
+/// <param name="IsFixed">
+/// The user set when this note is sung (moved its start or its timing): aligning the verse to the vocal again keeps
+/// it exactly and aligns the syllables around it (Docs/PLAN.md §7, syllable alignment).
+/// </param>
+/// <param name="IsDoubtful">
+/// Aligning the verse to the vocal placed this note but wasn't sure of it (the model heard its letters poorly there):
+/// worth checking by ear. Fixing the note's timing clears it.
+/// </param>
+public sealed record RhythmNote(Tick Start, Tick Length, bool IsRest = false, Tick Slide = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsFixed = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsDoubtful = false)
 {
     [JsonIgnore]
     public Tick End => Start + Length;

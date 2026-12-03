@@ -69,7 +69,7 @@ public sealed partial class SyllablesViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelection), nameof(SelectionText), nameof(SlideText), nameof(SelectedSyllable), nameof(SelectedWord), nameof(SelectionStressed))]
     [NotifyCanExecuteChangedFor(nameof(SplitCommand), nameof(ToggleRestCommand), nameof(NudgeCommand), nameof(InterpolateCommand),
-        nameof(CopyPreviousCommand), nameof(ResetSlideCommand), nameof(ToggleSelectionStressCommand))]
+        nameof(CopyPreviousCommand), nameof(ResetSlideCommand), nameof(ToggleSelectionStressCommand), nameof(ToggleFixedCommand))]
     private (int First, int Last)? selection;
 
     [ObservableProperty]
@@ -128,7 +128,7 @@ public sealed partial class SyllablesViewModel : ObservableObject
                 return "";
             RhythmNote note = Cells[s.First].Note;
             double ms = SlideMs(project, note);
-            return note.IsRest ? "Rest" : $"Timing {(ms >= 0 ? "+" : "")}{ms:0} ms · {note.Slide.Beats:+0.###;-0.###;0} beats";
+            return note.IsRest ? "Rest" : $"Timing {(ms >= 0 ? "+" : "")}{ms:0} ms · {note.Slide.Beats:+0.###;-0.###;0} beats" + (note.IsFixed ? " · fixed" : note.IsDoubtful ? " · doubtful: check by ear" : "");
         }
     }
 
@@ -191,6 +191,64 @@ public sealed partial class SyllablesViewModel : ObservableObject
     }
 
     private bool CanEditSelection() => Selection is not null;
+
+    // ---------- Select all, reset, copy and paste ----------
+
+    /// <summary>Copied notes, kept for the session so they can be pasted into another verse or project.</summary>
+    private static RhythmCommands.RhythmPattern? clipboard;
+
+    /// <summary>Selects every note (Ctrl+A).</summary>
+    public void SelectAll()
+    {
+        if (Cells.Count == 0)
+            return;
+        Selection = (0, Cells.Count - 1);
+        LoadDraft();
+    }
+
+    /// <summary>Clears the selected notes to one rest per bar, or per selected part of a bar (Delete).</summary>
+    public void ResetSelection()
+    {
+        if (Selection is not { } s)
+            return;
+        int before = Cells.Count;
+        if (workspace.Execute(RhythmCommands.ResetNotes(s.First, s.Last)))
+            Selection = (s.First, Math.Max(s.First, s.Last + Cells.Count - before));
+    }
+
+    /// <summary>Copies the selected notes: their lengths, rests and timing (Ctrl+C).</summary>
+    public void CopySelection()
+    {
+        if (Selection is not { } s)
+            return;
+        clipboard = RhythmCommands.Copy([.. Cells.Select(c => c.Note)], s.First, s.Last);
+        if (clipboard is { } copied)
+            workspace.Report($"Copied {copied.Notes.Length} note{(copied.Notes.Length == 1 ? "" : "s")} ({copied.Length.Beats:0.##} beats). Select where they go and press Ctrl+V.");
+    }
+
+    /// <summary>Pastes the copied notes from the first selected note, replacing what they cover (Ctrl+V).</summary>
+    public void PasteAtSelection()
+    {
+        if (clipboard is not { } pattern)
+        {
+            workspace.Report("Nothing copied yet: select notes and press Ctrl+C first.");
+            return;
+        }
+        if (Selection is not { } s)
+        {
+            workspace.Report("Select the note the pasted notes should start at.");
+            return;
+        }
+        int before = Cells.Count;
+        Tick start = Cells[s.First].Note.Start;
+        if (!workspace.Execute(RhythmCommands.Paste(s.First, pattern)))
+            return;
+        int last = Cells.ToList().FindLastIndex(c => c.Note.Start < start + pattern.Length);
+        Selection = (s.First, Math.Max(s.First, last));
+        Tick pasted = Cells[Selection!.Value.Last].Note.End - start;
+        if (pasted < pattern.Length)
+            workspace.Report($"Pasted {pasted.Beats:0.##} of {pattern.Length.Beats:0.##} beats: the rest would have run past the end of these notes.");
+    }
 
     // ---------- Stress ----------
 
@@ -292,6 +350,37 @@ public sealed partial class SyllablesViewModel : ObservableObject
     {
         if (Selection is { } s)
             workspace.Execute(RhythmCommands.SetSlide(s.First, s.Last, Tick.Zero));
+    }
+
+    /// <summary>
+    /// Selects the next (or, with <paramref name="direction"/> -1, previous) note the aligner wasn't sure of after the
+    /// selection, wrapping around (N, Shift+N).
+    /// </summary>
+    public void SelectDoubtful(int direction)
+    {
+        var doubtful = Cells.Where(c => c.Note.IsDoubtful && !c.Note.IsFixed && !c.Note.IsRest).Select(c => c.Index).ToList();
+        if (doubtful.Count == 0)
+        {
+            workspace.Report("No doubtful notes: the aligner was sure of everything it placed (or you've fixed them).");
+            return;
+        }
+        int from = Selection?.First ?? (direction > 0 ? -1 : Cells.Count);
+        int next = direction > 0
+            ? doubtful.FirstOrDefault(i => i > from, doubtful[0])
+            : doubtful.LastOrDefault(i => i < from, doubtful[^1]);
+        Select(next, false);
+        workspace.Report($"Doubtful note {doubtful.IndexOf(next) + 1} of {doubtful.Count}. Listen: if it's wrong, move it (that fixes it); if it's right, press F to fix it as it is.");
+    }
+
+    /// <summary>
+    /// Fixes the selected notes' timing so aligning the verse again keeps them and aligns the rest around them, or
+    /// unfixes them (F). Editing a note's timing fixes it anyway.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanEditSelection))]
+    public void ToggleFixed()
+    {
+        if (Selection is { } s)
+            workspace.Execute(RhythmCommands.ToggleFixed(s.First, s.Last));
     }
 
     // ---------- Verses ----------
