@@ -92,9 +92,18 @@ public sealed partial class ProjectWorkspace : ObservableObject, IDisposable
     {
         this.platform = platform;
         Transport = new Transport(platform.CreateAudioOutput());
+        Transport.Failed += (_, message) => Report(message);
     }
 
     public Transport Transport { get; }
+
+    /// <summary>
+    /// The drum detectors the Drums page offers (Docs/PLAN.md §7): the platform's trained models first (ADTOF on
+    /// desktop), then the built-in one, which works everywhere.
+    /// </summary>
+    public IReadOnlyList<IDrumTranscriber> DrumTranscribers => drumTranscribers ??= [.. platform.DrumTranscribers, new SignalDrumTranscriber()];
+
+    private IReadOnlyList<IDrumTranscriber>? drumTranscribers;
 
     /// <summary>Runs analysis without freezing the UI (a thread on desktop, chunks between frames in the browser).</summary>
     public IBackgroundRunner BackgroundRunner => platform.BackgroundRunner;

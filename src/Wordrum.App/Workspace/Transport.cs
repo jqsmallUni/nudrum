@@ -35,6 +35,34 @@ public sealed partial class Transport : ObservableObject, IDisposable
 
     private TempoMap beatGrid = new();
 
+    /// <summary>
+    /// Raised with a message when the audio output fails (the device can't be opened, say), so it can be reported
+    /// instead of taking the app down.
+    /// </summary>
+    public event EventHandler<string>? Failed;
+
+    /// <summary>Runs an output call; an error stops playback and is reported through <see cref="Failed"/>.</summary>
+    private void Guarded(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e)
+        {
+            DebugOutput.WriteLine(e);
+            try
+            {
+                output.Pause();
+            }
+            catch (Exception)
+            {
+                // already broken; nothing more to stop
+            }
+            Failed?.Invoke(this, $"Couldn't play: the audio output failed ({e.Message}). Check the output device (Windows sound settings) and press play again.");
+        }
+    }
+
     public Transport(IAudioOutput output)
     {
         this.output = output;
@@ -68,9 +96,12 @@ public sealed partial class Transport : ObservableObject, IDisposable
         }
         else
         {
-            if (PlayFrom?.Invoke() is { } start)
-                output.Seek(Math.Clamp(start, 0, DurationSeconds));
-            output.Play();
+            Guarded(() =>
+            {
+                if (PlayFrom?.Invoke() is { } start)
+                    output.Seek(Math.Clamp(start, 0, DurationSeconds));
+                output.Play();
+            });
         }
         Refresh();
     }
@@ -83,7 +114,7 @@ public sealed partial class Transport : ObservableObject, IDisposable
 
     public void Seek(double seconds)
     {
-        output.Seek(Math.Clamp(seconds, 0, DurationSeconds));
+        Guarded(() => output.Seek(Math.Clamp(seconds, 0, DurationSeconds)));
         Refresh();
     }
 

@@ -47,6 +47,8 @@ public sealed class DesktopPlatform(string? startupProjectPath) : IPlatform
 
     public IVocalAligner? VocalAligner { get; } = new DesktopVocalAligner(new DemucsLocator());
 
+    public IReadOnlyList<IDrumTranscriber> DrumTranscribers { get; } = [new PythonDrumTranscriber(new DemucsLocator(), PythonDrumTranscriber.Adtof)];
+
     public async Task<IProjectStorage?> PickNewProjectAsync(IStorageProvider storageProvider, string suggestedName)
     {
         IStorageFile? file = await storageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

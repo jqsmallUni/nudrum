@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Wordrum.Analysis.Drums;
+using Wordrum.Audio;
+using Wordrum.App.Platform;
 using Wordrum.App.Stages.BeatGrid;
 using Wordrum.App.Workspace;
 using Wordrum.Core.Editing;
@@ -23,6 +26,9 @@ public sealed partial class DrumsViewModel : ObservableObject
     {
         this.workspace = workspace;
         Timeline = timeline;
+        Detectors = [.. workspace.DrumTranscribers.Select(t => new DrumTranscriberItem(t))];
+        selectedDetector = Detectors.FirstOrDefault(d => d.Transcriber.IsAvailable) ?? Detectors[^1];
+        followPattern = selectedDetector.Transcriber.FollowPatternByDefault;
         workspace.ProjectChanged += (_, e) =>
         {
             if (e.Kind == ChangeKind.Replace)
@@ -69,6 +75,141 @@ public sealed partial class DrumsViewModel : ObservableObject
     }
 
     internal void Execute(IEditCommand command) => workspace.Execute(command);
+
+    // ---------- Detection ----------
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DetectDrumsCommand))]
+    private bool isDetecting;
+
+    [ObservableProperty]
+    private double detectionProgress;
+
+    /// <summary>The detectors to pick from: the platform's trained models, then the built-in one.</summary>
+    public IReadOnlyList<DrumTranscriberItem> Detectors { get; }
+
+    /// <summary>The detector Detect drums uses: the first available one until the user picks.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DetectorText), nameof(DetectorIsNonCommercial))]
+    private DrumTranscriberItem selectedDetector;
+
+    partial void OnSelectedDetectorChanged(DrumTranscriberItem value) => FollowPattern = value.Transcriber.FollowPatternByDefault;
+
+    /// <summary>What the picked detector is, its licence, and how to set it up when it isn't available.</summary>
+    public string DetectorText
+    {
+        get
+        {
+            IDrumTranscriber t = SelectedDetector.Transcriber;
+            return $"{t.Info.Description} Licence: {t.Info.Licence}." + (t.IsAvailable ? "" : $" Not available: {t.Status}");
+        }
+    }
+
+    /// <summary>True when the picked detector's model may not be used commercially (shown as a warning).</summary>
+    public bool DetectorIsNonCommercial => !SelectedDetector.Transcriber.Info.CommercialUseAllowed;
+
+    /// <summary>
+    /// When on, Detect drums keeps only the hits that fit the beat's repeating pattern (<see cref="DrumPattern"/>); off,
+    /// it keeps every hit it hears, fills and bleed alike. Each detector sets its own default when picked.
+    /// </summary>
+    [ObservableProperty]
+    private bool followPattern = true;
+
+    /// <summary>
+    /// Finds drum hits in the drum stem (or the mix when there is none) with the picked detector and puts them on the
+    /// grid as one undoable edit (<see cref="DrumCommands.ApplyDetected"/>): earlier detected hits are replaced,
+    /// hand-placed and edited ones kept.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanDetectDrums))]
+    private async Task DetectDrumsAsync()
+    {
+        IDrumTranscriber detector = SelectedDetector.Transcriber;
+        LoadedStem? stem = workspace.Stem(StemKind.Drums);
+        DecodedAudio? source = stem?.Audio ?? workspace.Audio;
+        if (source is null)
+        {
+            workspace.Report("Import the song's audio first.");
+            return;
+        }
+        if (workspace.Project?.Song.TempoMap is not { HasGrid: true } map)
+        {
+            workspace.Report("Set up the beat grid first (Beat map page): detected hits are placed on it.");
+            return;
+        }
+        if (!detector.IsAvailable)
+        {
+            workspace.Report(detector.Status);
+            return;
+        }
+
+        IsDetecting = true;
+        DetectionProgress = 0;
+        string from = stem is null ? "the mix" : "the drum stem";
+        workspace.Report($"Detecting drums in {from} with {detector.Info.Name}…" + (detector.Info.ReportsProgress ? "" : " (this can take a minute)"));
+        try
+        {
+            var progress = new Progress<double>(p => DetectionProgress = p);
+            var context = new DrumTranscriptionContext(workspace.BackgroundRunner, workspace.Cache, workspace.ContentHashOf(stem is null ? null : StemKind.Drums));
+            IReadOnlyList<DetectedHit> found = [.. (await detector.TranscribeAsync(source, context, progress)).Where(h => DrumsUsed.Contains(h.Drum))];
+
+            double offset = stem?.OffsetSeconds ?? 0; // the stem's sound at t + offset is the mix's at t
+            int heard = found.Count;
+            if (FollowPattern)
+                found = DrumPattern.Keep(found, seconds =>
+                {
+                    // The nearest 16th first, so a hit just before a bar line counts as the next bar's first 16th.
+                    long sixteenth = (long)Math.Round(map.TickAt(seconds - offset).Value / (Tick.PerBeat / 4.0));
+                    if (sixteenth < 0)
+                        return null;
+                    BarPosition at = map.BarAt(new Tick(sixteenth * (Tick.PerBeat / 4)));
+                    return (at.Bar, (int)((at.BeatInBar * Tick.PerBeat + at.TickInBeat) / (Tick.PerBeat / 4)));
+                });
+            (DrumKind, string, double, float)[] hits = [.. found.Select(h =>
+            {
+                var (kind, name) = VoiceOf(h.Drum);
+                return (kind, name, h.Seconds - offset, h.Velocity);
+            })];
+            int manual = Drums.Hits.IsDefault ? 0 : Drums.Hits.Count(h => h.Source == Wordrum.Core.Source.Manual);
+            workspace.Execute(DrumCommands.ApplyDetected(hits, Drums.Grid));
+
+            var counts = Drums.Hits.Where(h => h.Source == Wordrum.Core.Source.Auto)
+                .GroupBy(h => Voice(h.VoiceId)?.Name ?? "?")
+                .Select(g => $"{g.Count()} {g.Key.ToLowerInvariant()}");
+            workspace.Report($"Detected {string.Join(", ", counts)} in {from} with {detector.Info.Name}, "
+                + $"snapped to the {Drums.Grid.Division.ToString().ToLowerInvariant()} grid."
+                + (FollowPattern && heard > found.Count ? $" {heard - found.Count} more that didn't fit the beat's pattern were left out." : "")
+                + (manual > 0 ? $" Your {manual} hand-placed or edited hit{(manual == 1 ? " was" : "s were")} kept." : "")
+                + " Check them by ear. Undo removes them."
+                + (stem is null ? " A drum stem (Project page, Stems) detects far better than the mix." : ""));
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            workspace.Report($"Drum detection failed: {e.Message}");
+        }
+        finally
+        {
+            IsDetecting = false;
+        }
+    }
+
+    private bool CanDetectDrums() => !IsDetecting;
+
+    /// <summary>
+    /// The drums detection puts in the kit. Only kick, snare and hi-hat for now; models also find toms, cymbals (and
+    /// later claps), which <see cref="VoiceOf"/> already places on their own lanes, so adding them here is all it takes.
+    /// </summary>
+    public static readonly IReadOnlySet<DetectedDrum> DrumsUsed = new HashSet<DetectedDrum> { DetectedDrum.Kick, DetectedDrum.Snare, DetectedDrum.HiHat };
+
+    /// <summary>The kit voice a detected drum goes on: the kit's kick, snare or hi-hat, or a custom voice by name.</summary>
+    private static (DrumKind Kind, string Name) VoiceOf(DetectedDrum drum) => drum switch
+    {
+        DetectedDrum.Kick => (DrumKind.Kick, "Kick"),
+        DetectedDrum.Snare => (DrumKind.Snare, "Snare"),
+        DetectedDrum.HiHat => (DrumKind.HiHat, "Hi-hat"),
+        DetectedDrum.Tom => (DrumKind.Custom, "Toms"),
+        DetectedDrum.Cymbal => (DrumKind.Custom, "Cymbals"),
+        _ => (DrumKind.Custom, "Clap")
+    };
 
     // ---------- Grid ----------
 
@@ -391,4 +532,15 @@ public sealed partial class DrumVoiceItem : ObservableObject
         if (old.Id != next.Id)
             OnPropertyChanged(string.Empty);
     }
+}
+
+/// <summary>A detector in the Drums page's picker.</summary>
+public sealed class DrumTranscriberItem(IDrumTranscriber transcriber)
+{
+    public IDrumTranscriber Transcriber { get; } = transcriber;
+
+    public string Title => Transcriber.Info.Name + (Transcriber.IsAvailable ? "" : " (not set up)")
+        + (Transcriber.Info.CommercialUseAllowed ? "" : " · non-commercial");
+
+    public override string ToString() => Title;
 }

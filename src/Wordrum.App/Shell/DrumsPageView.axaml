@@ -46,6 +46,33 @@
           </Expander>
 
           <Expander Classes="fold" IsExpanded="True">
+            <Expander.Header><TextBlock Classes="strong" Text="Detect" /></Expander.Header>
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="118,*">
+                <TextBlock Classes="label" Text="Detector" VerticalAlignment="Center" ToolTip.Tip="Which drum detector Detect drums uses" />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Drums.Detectors}" SelectedItem="{Binding Drums.SelectedDetector}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="drums:DrumTranscriberItem">
+                      <TextBlock Text="{Binding Title}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </Grid>
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Drums.DetectorText}" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Foreground="#F08A24" IsVisible="{Binding Drums.DetectorIsNonCommercial}"
+                         Text="This model's licence forbids commercial use. Fine for personal use; switch detector before selling anything made with it." />
+              <Button Content="Detect drums" HorizontalAlignment="Stretch" Command="{Binding Drums.DetectDrumsCommand}"
+                      ToolTip.Tip="Find kick, snare and hi-hat hits in the drum stem (or the mix) and snap them to the grid. Detecting again replaces detected hits; ones you placed or edited stay." />
+              <ProgressBar Minimum="0" Maximum="1" Value="{Binding Drums.DetectionProgress}" IsVisible="{Binding Drums.IsDetecting}"
+                           IsIndeterminate="{Binding !Drums.SelectedDetector.Transcriber.Info.ReportsProgress}" />
+              <CheckBox Content="Only hits that fit the pattern" IsChecked="{Binding Drums.FollowPattern}"
+                        ToolTip.Tip="Keep a drum's hits only on the places in the bar it plays in most bars, about as hard as its main hits (judged over 8 bars at a time). Leaves out bleed from the bass and vocal, and also fills. Off: every hit heard." />
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Works best on a drum stem (Project page, Stems). Check by ear: trap claps and 808s are often missed or mislabelled." />
+            </StackPanel>
+          </Expander>
+
+          <Expander Classes="fold" IsExpanded="True">
             <Expander.Header><TextBlock Classes="strong" Text="Grid" /></Expander.Header>
             <StackPanel Spacing="6">
               <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto" RowSpacing="4">

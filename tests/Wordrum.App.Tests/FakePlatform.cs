@@ -30,6 +30,9 @@ internal sealed class FakePlatform(IProjectStorage? startupProject = null) : IPl
     /// <summary>The syllable aligner, if a test gives one.</summary>
     public IVocalAligner? VocalAligner { get; set; }
 
+    /// <summary>Trained drum models, if a test gives any.</summary>
+    public IReadOnlyList<IDrumTranscriber> DrumTranscribers { get; set; } = [];
+
     /// <summary>The stem separator, if a test gives one.</summary>
     public IStemSeparator? StemSeparator { get; set; }
 
@@ -83,7 +86,10 @@ internal sealed class FakeAudioOutput : IAudioOutput
     public event EventHandler? PlaybackEnded;
 
     public void Load(DecodedAudio? audio) => Loaded = audio;
-    public void Play() => IsPlaying = true;
+    /// <summary>When set, Play throws it (a device that can't be opened).</summary>
+    public Exception? PlayFails { get; set; }
+
+    public void Play() => IsPlaying = PlayFails is null ? true : throw PlayFails;
     public void Pause() => IsPlaying = false;
     public void Seek(double seconds) => PositionSeconds = seconds;
     public void SetClicks(IReadOnlyList<Click> clicks) => Clicks = clicks;

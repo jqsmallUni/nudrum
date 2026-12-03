@@ -23,6 +23,7 @@
     <ItemGroup>
         <!-- Run with the Demucs environment's Python (see DesktopVocalAligner). -->
         <None Include="Scripts\align_syllables.py" CopyToOutputDirectory="PreserveNewest" />
+        <None Include="Scripts\transcribe_drums.py" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

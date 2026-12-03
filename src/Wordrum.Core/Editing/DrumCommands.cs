@@ -249,7 +249,7 @@ public static class DrumCommands
             return WithHits(project, Hits(project).RemoveAll(h => landed.Contains((h.VoiceId, h.At))).AddRange(pasted));
         });
 
-    /// <summary>Sets the hits' velocity (0..1).</summary>
+    /// <summary>Sets the hits' velocity (0..1). Edited hits become manual, so detecting again keeps them.</summary>
     public static IEditCommand SetVelocity(IReadOnlyCollection<DrumHitId> ids, float velocity) => new EditCommand(
         "Set velocity",
         ChangeScope.Drums,
@@ -259,7 +259,7 @@ public static class DrumCommands
             float v = Math.Clamp(velocity, 0f, 1f);
             ImmutableArray<DrumHit> hits = Hits(project);
             return hits.Any(h => set.Contains(h.Id) && h.Velocity != v)
-                ? WithHits(project, [.. hits.Select(h => set.Contains(h.Id) ? h with { Velocity = v } : h)])
+                ? WithHits(project, [.. hits.Select(h => set.Contains(h.Id) ? h with { Velocity = v, Source = Source.Manual } : h)])
                 : project;
         });
 
@@ -297,6 +297,66 @@ public static class DrumCommands
                     result.Add(next);
             }
             return WithHits(project, [.. result]);
+        });
+
+    /// <summary>
+    /// Puts detected hits in (Docs/PLAN.md §7, drum transcription): each on the kit's first voice of its kind, or for a
+    /// custom kind (toms, a clap) the custom voice with its name; a voice is added when the kit has none (named as in
+    /// the default kit, or with the hit's name). Each lands at the time it was heard snapped to
+    /// <paramref name="grid"/>, with the time kept in <see cref="DrumHit.DetectedSeconds"/> so it can be re-quantised.
+    /// Earlier detected hits on those voices go; hand-placed and edited hits stay, and a detected hit landing on one is
+    /// left out. Needs a beat grid: without one, nothing changes.
+    /// </summary>
+    public static IEditCommand ApplyDetected(IReadOnlyCollection<(DrumKind Kind, string Name, double Seconds, float Velocity)> hits, DrumGrid grid) => new EditCommand(
+        "Detect drums",
+        ChangeScope.Drums | ChangeScope.Meta,
+        project =>
+        {
+            TempoMap tempo = project.Song.TempoMap;
+            if (!tempo.HasGrid)
+                return project;
+            // One voice per kind, but per name for custom kinds (toms and cymbals are different lanes).
+            static string KeyOf(DrumKind kind, string name) => kind == DrumKind.Custom ? name.Trim().ToLowerInvariant() : kind.ToString();
+            var voices = new Dictionary<string, DrumVoiceId>();
+            foreach (var (kind, name) in hits.Select(h => (h.Kind, h.Name)).DistinctBy(h => KeyOf(h.Kind, h.Name)).OrderBy(h => h.Kind))
+            {
+                string key = KeyOf(kind, name);
+                DrumVoice? existing = kind == DrumKind.Custom
+                    ? Kit(project).FirstOrDefault(v => v.Kind == DrumKind.Custom && KeyOf(v.Kind, v.Name) == key)
+                    : Kit(project).FirstOrDefault(v => v.Kind == kind);
+                if (existing is not null)
+                    voices[key] = existing.Id;
+                else
+                {
+                    string voiceName = kind == DrumKind.Custom ? name.Trim() : DefaultKit.FirstOrDefault(d => d.Kind == kind).Name ?? kind.ToString();
+                    project = AddVoiceTo(project, voiceName, kind, out DrumVoiceId id);
+                    voices[key] = id;
+                }
+            }
+            var ours = voices.Values.ToHashSet();
+            ImmutableArray<DrumHit> kept = Hits(project).RemoveAll(h => h.Source == Source.Auto && ours.Contains(h.VoiceId));
+            var taken = kept.Select(h => (h.VoiceId, h.At)).ToHashSet();
+            QuantizeGrid q = grid.ToQuantizeGrid();
+            var added = new List<DrumHit>();
+            foreach ((DrumKind kind, string name, double seconds, float velocity) in hits.OrderBy(h => h.Seconds))
+            {
+                if (!voices.TryGetValue(KeyOf(kind, name), out DrumVoiceId voice))
+                    continue;
+                Tick at = q.Quantize(tempo.TickAt(seconds));
+                if (at < Tick.Zero || !taken.Add((voice, at)))
+                    continue;
+                project = project.AllocateId(out int id);
+                added.Add(new DrumHit
+                {
+                    Id = new DrumHitId(id),
+                    VoiceId = voice,
+                    At = at,
+                    Velocity = Math.Clamp(velocity, 0f, 1f),
+                    DetectedSeconds = seconds,
+                    Source = Source.Auto
+                });
+            }
+            return WithHits(project, kept.AddRange(added));
         });
 
     // ---------- helpers ----------
