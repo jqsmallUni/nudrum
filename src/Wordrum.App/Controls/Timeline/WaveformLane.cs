@@ -71,6 +71,13 @@ public sealed class WaveformLane : TimelineLane
     /// <summary>The mix in a short strip of fixed height: for seeking on pages where the waveform isn't the focus.</summary>
     public static WaveformLane Compact() => new("Waveform", host => (host.Audio, host.Peaks, 0), fill: false, height: 36, "No audio yet.");
 
+    /// <summary>The mix filling whatever height there is, however little: the whole of a timeline shrunk to a strip.</summary>
+    public static WaveformLane Strip() => new("", host => (host.Audio, host.Peaks, 0), fill: true, height: 0, null) { minimumFill = 0 };
+
+    private double minimumFill = TimelineView.MinimumFillHeight;
+
+    public override double MinimumFillHeight => minimumFill;
+
     /// <param name="source">What to draw: audio, its peaks, and its offset against the mix (a stem's sound at t + offset is the mix's at t).</param>
     public WaveformLane(string title, Func<ITimelineHost, (DecodedAudio? Audio, PeakPyramid? Peaks, double Offset)> source, bool fill, double height, string? emptyText)
     {

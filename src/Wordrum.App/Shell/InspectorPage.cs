@@ -15,7 +15,8 @@ public abstract class InspectorPage : UserControl
     public const double MaximumInspectorWidth = 640;
 
     public const double DefaultTimelineHeight = 260;
-    public const double MinimumTimelineHeight = 120;
+    /// <summary>Small enough that the timeline can shrink to a thin scrubbing strip (see TimelinePanel's compact mode).</summary>
+    public const double MinimumTimelineHeight = 36;
     public const double MinimumStageHeight = 120;
 
     private static double inspectorWidth = DefaultInspectorWidth;
