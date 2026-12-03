@@ -224,10 +224,11 @@ public static class FrameEvaluator
     /// <summary>One kind of grid line, in text sizes from the active row's baseline (negative is up), after the designs.</summary>
     private readonly record struct GridLevel(float Top, float Bottom, float Width, float Alpha, float Fade);
 
-    private static readonly GridLevel DownbeatLine = new(-1.47f, 1.11f, 0.028f, 0.571f, 0.237f);
-    private static readonly GridLevel BeatLine = new(-1.17f, 0.81f, 0.014f, 0.238f, 0.155f);
-    private static readonly GridLevel EighthLine = new(-1.0f, 0.64f, 0.014f, 0.14f, 0.085f);
-    private static readonly GridLevel SixteenthLine = new(-0.94f, 0.58f, 0.014f, 0.084f, 0.055f);
+    // Brighter than the designs' values (0.57, 0.24, 0.14, 0.08), which were too faint to see in use.
+    private static readonly GridLevel DownbeatLine = new(-1.47f, 1.11f, 0.028f, 0.8f, 0.237f);
+    private static readonly GridLevel BeatLine = new(-1.17f, 0.81f, 0.016f, 0.5f, 0.155f);
+    private static readonly GridLevel EighthLine = new(-1.0f, 0.64f, 0.014f, 0.32f, 0.085f);
+    private static readonly GridLevel SixteenthLine = new(-0.94f, 0.58f, 0.014f, 0.2f, 0.055f);
     private static readonly SKColor GridColour = new(0xE5, 0xE8, 0xED);
 
     /// <summary>The narrowest gap between grid lines, in canvas units, below which a finer subdivision is left out.</summary>
@@ -271,7 +272,7 @@ public static class FrameEvaluator
                 : (where.BeatInBar + 1).ToString(CultureInfo.InvariantCulture);
             grid.Labels.Add(downbeat
                 ? new LabelItem(text, x + 0.07f * em, baseline + 0.65f * em, 0.14f * em, style.Playhead, style.BarLabelFace)
-                : new LabelItem(text, x + 0.07f * em, baseline + 0.65f * em, 0.125f * em, style.BeatLabel.WithAlpha((byte)(style.BeatLabel.Alpha * 0.7f)), style.LabelFace));
+                : new LabelItem(text, x + 0.07f * em, baseline + 0.65f * em, 0.125f * em, style.BeatLabel, style.LabelFace));
         }
 
         if (style.Marks == SyllableMark.None)

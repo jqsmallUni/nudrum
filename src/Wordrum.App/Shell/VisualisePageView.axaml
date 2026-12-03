@@ -467,6 +467,8 @@
             <Expander.Header><TextBlock Classes="strong" Text="Drums" /></Expander.Header>
             <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasProject}">
               <CheckBox IsChecked="{Binding DrumOverlay.OverlayVisible}" Content="Show the drum overlay" />
+              <CheckBox IsChecked="{Binding DrumOverlay.OverlayLoop}" IsEnabled="{Binding DrumOverlay.OverlayVisible}" Content="Loop (on every row that shows the beat)"
+                        ToolTip.Tip="Like the lyrics' Loop row mode: each hit is also drawn on the other rows that show its beat, in the padding at either end" />
               <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding DrumOverlay.KitText}"
                          IsVisible="{Binding DrumOverlay.KitText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <Grid ColumnDefinitions="118,*" IsVisible="{Binding DrumOverlay.HasKit}">
@@ -542,8 +544,9 @@
             <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasVoice}" IsVisible="{Binding DrumOverlay.IsShown}">
               <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
                 <TextBlock Classes="label" Text="Lifetime (beats)" VerticalAlignment="Center"
-                           ToolTip.Tip="How long a symbol stays after its hit; it fades out over the last quarter" />
-                <NumericUpDown Grid.Column="1" Value="{Binding DrumOverlay.LifetimeBeats}" Minimum="0.25" Maximum="64" Increment="0.5" FormatString="0.##" />
+                           ToolTip.Tip="How many beats a symbol stays after its hit; it fades out over the last quarter. 0: it stays for good (unless it leaves with its row)." />
+                <NumericUpDown Grid.Column="1" Value="{Binding DrumOverlay.LifetimeBeats}" Minimum="0" Maximum="256" Increment="1" FormatString="0.##"
+                               ToolTip.Tip="0 = forever" />
                 <TextBlock Grid.Row="1" Classes="label" Text="In velocity ↑ (%)" VerticalAlignment="Center"
                            ToolTip.Tip="How fast it's rising as it comes in, in percent of the text size per beat (negative: falling). It slows to a stop in its place." />
                 <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding DrumOverlay.InVelocityYPercent}" Minimum="-2000" Maximum="2000" Increment="20" FormatString="0.#" />

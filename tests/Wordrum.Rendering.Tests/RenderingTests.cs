@@ -462,4 +462,25 @@ public class FrameEvaluatorTests : IDisposable
         Assert.Equal(red, coloured.Glyphs.Single(g => g.Syllable == block.Syllable).Colour);
         Assert.Equal(red, coloured.Symbols.Single().Colour);                      // the hi-hat takes the word's rhyme colour
     }
+
+    [Fact]
+    public void In_loop_mode_a_drum_symbol_also_shows_on_the_rows_that_show_its_beat()
+    {
+        Wordrum.Core.Time.Tick at = Wordrum.Core.Time.Tick.FromBeats(4);         // row 1's first beat
+        CompiledScene Scene(bool loop) => Compile(p =>
+        {
+            p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
+            p = Wordrum.Core.Editing.DrumCommands.SetOverlayLoop(loop).Apply(p);
+            return Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[0].Id, at).Apply(p);   // a kick
+        });
+        CompiledScene single = Scene(false), looped = Scene(true);
+        double seconds = single.TempoMap.SecondsAt(at) + Beat;
+
+        SymbolItem own = Assert.Single(FrameEvaluator.Evaluate(single, seconds).Symbols);
+        List<SymbolItem> both = [.. FrameEvaluator.Evaluate(looped, seconds).Symbols.OrderBy(s => s.Centre.Y)];
+        Assert.Equal(2, both.Count);
+        Assert.Equal(own.Centre, both[1].Centre);                                 // its own row, as before
+        Assert.Equal(own.Centre.X + 4 * 240, both[0].Centre.X, 2);                // and the row above, 4 beats on, in its right padding
+        Assert.Equal(own.Centre.Y - looped.RowSpacing, both[0].Centre.Y, 2);
+    }
 }

@@ -34,17 +34,17 @@ public static class DrumSymbols
             DrumEvent hit = track.Events[i];
             if (seconds < hit.Seconds || seconds >= hit.EndSeconds)
                 continue;
-            AddSymbol(frame, scene, camera, track.TextSize, hit, seconds, Math.Max(0, beatNow - hit.Beat));
+            AddSymbol(frame, scene, camera, track.TextSize, hit, seconds, Math.Max(0, beatNow - hit.Beat), track.Loop);
         }
     }
 
-    private static void AddSymbol(FrameDescription frame, CompiledScene scene, GridRect camera, float em, DrumEvent hit, double seconds, double ageBeats)
+    private static void AddSymbol(FrameDescription frame, CompiledScene scene, GridRect camera, float em, DrumEvent hit, double seconds, double ageBeats, bool loop)
     {
         DrumSymbol symbol = hit.Symbol;
         double ageSeconds = seconds - hit.Seconds;
         float velocity = Math.Clamp(hit.Velocity, 0, 1);
         int? row = RowIndex(scene, hit);
-        SKPoint centre = Rest(scene, camera, em, hit, row);
+        SKPoint rest = Rest(scene, camera, em, hit, row), centre = rest;
 
         // The entrance: moving at the in velocity as it appears, slowing to a stop at its place after InBeats. So it
         // starts v·T/2 back along its path, and is (T − a)²·v / 2T short of its place at age a.
@@ -58,10 +58,12 @@ public static class DrumSymbols
 
         // Fading: in at once, out over the last quarter of the lifetime, or as the next row starts for symbols that
         // leave with their row.
-        double lifetime = Math.Max(1e-6, symbol.LifetimeBeats);
-        double appear = Math.Min(1, ageSeconds / AppearSeconds);
-        double fadeFrom = lifetime * (1 - FadeShare);
-        double fade = ageBeats <= fadeFrom ? 1 : Math.Max(0, (lifetime - ageBeats) / (lifetime - fadeFrom));
+        double appear = Math.Min(1, ageSeconds / AppearSeconds), fade = 1;
+        if (!symbol.LivesForever)
+        {
+            double lifetime = symbol.LifetimeBeats, fadeFrom = lifetime * (1 - FadeShare);
+            fade = ageBeats <= fadeFrom ? 1 : Math.Max(0, (lifetime - ageBeats) / (lifetime - fadeFrom));
+        }
         if (symbol.FadeWithRow && row is int r && r + 1 < scene.Rows.Length && scene.Rows[r + 1].ActiveFrom > hit.Seconds)
         {
             double gone = (seconds - scene.Rows[r + 1].ActiveFrom) / RowFadeSeconds;
@@ -73,17 +75,35 @@ public static class DrumSymbols
         float size = (float)symbol.Size * em * PopScale(Math.Max(0, symbol.Pop), ageSeconds);
         float rotation = (float)(symbol.SpinDegrees * SpinShare(ageSeconds));
         SKColor colour = hit.WordColour ?? hit.Colour;
-        if (alpha > 0.002f && size > 0)
+        if (alpha <= 0.002f || size <= 0)
+            return;
+        var item = new SymbolItem(symbol.Shape, centre, size, symbol.Outline, colour, alpha, symbol.Invert, hit.Hit)
         {
-            frame.Symbols.Add(new SymbolItem(symbol.Shape, centre, size, symbol.Outline, colour, alpha, symbol.Invert, hit.Hit)
-            {
-                Rotation = rotation,
-                Glow = (float)Math.Clamp(symbol.Glow, 0, 1),
-                GlowRadius = (float)Math.Max(0, symbol.GlowRadius) * em,
-                Blur = (float)Math.Max(0, symbol.Blur) * em
-            });
+            Rotation = rotation,
+            Glow = (float)Math.Clamp(symbol.Glow, 0, 1),
+            GlowRadius = (float)Math.Max(0, symbol.GlowRadius) * em,
+            Blur = (float)Math.Max(0, symbol.Blur) * em
+        };
+        frame.Symbols.Add(item);
+
+        // Loop: the same symbol, moving and fading together, on the other rows of its section that show its beat on
+        // screen now (a beat near a row's end is also in the padding at the start of the next, and the other way round).
+        if (!loop || row is not int main)
+            return;
+        SKPoint moved = new(centre.X - rest.X, centre.Y - rest.Y);
+        for (int other = Math.Max(0, main - LoopReach); other <= Math.Min(scene.Rows.Length - 1, main + LoopReach); other++)
+        {
+            if (other == main || scene.Rows[other].Section != scene.Rows[main].Section || scene.Rows[other].HiddenFrom <= seconds)
+                continue;
+            SKPoint at = Rest(scene, camera, em, hit, other);
+            at.Offset(moved);
+            if (at.X >= -size && at.X <= scene.Width + size && at.Y >= -size && at.Y <= scene.Height + size)
+                frame.Symbols.Add(item with { Centre = at });
         }
     }
+
+    /// <summary>How many rows either side of its own a looped symbol is looked for on.</summary>
+    private const int LoopReach = 4;
 
     /// <summary>
     /// The pop's size over time, after the designs: from 15% to 1 + pop in 60 ms, down to 1 − 0.3 × pop by 140 ms, and

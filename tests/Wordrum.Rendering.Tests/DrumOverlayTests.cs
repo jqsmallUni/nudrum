@@ -110,4 +110,17 @@ public class DrumOverlayTests
         Assert.Equal(-0.24, DrumSymbols.SpinShare(0.16), 3);                  // a quarter past upright
         Assert.Equal(0, DrumSymbols.SpinShare(0.5), 3);
     }
+
+    [Fact]
+    public void A_lifetime_of_zero_keeps_the_symbol_for_good()
+    {
+        (Project p, DrumVoiceId kick, _) = Song();
+        p = DrumCommands.SetSymbol(kick, s => s with { LifetimeBeats = 0, FadeWithRow = false }).Apply(p);
+        p = DrumCommands.AddHit(kick, Tick.FromBeats(2)).Apply(p);           // at 1 s
+
+        Assert.Empty(At(p, 0.99).Symbols);
+        Assert.Equal(1f, Assert.Single(At(p, 1.5).Symbols).Alpha, 3);
+        Assert.Equal(1f, Assert.Single(At(p, 600).Symbols).Alpha, 3);          // ten minutes on, still there
+        Assert.DoesNotContain("livesForever", Wordrum.Core.Persistence.ProjectSerializer.Serialize(p));
+    }
 }

@@ -79,6 +79,13 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
         set => workspace.Execute(DrumCommands.SetOverlayVisible(value));
     }
 
+    /// <summary>Loop: each hit also on every row that shows its beat, as in the lyrics' loop mode.</summary>
+    public bool OverlayLoop
+    {
+        get => Overlay.Loop;
+        set => workspace.Execute(DrumCommands.SetOverlayLoop(value));
+    }
+
     public bool HasKit => Voices.Count > 0;
 
     public bool HasHits => !Drums.Hits.IsDefaultOrEmpty;
@@ -248,7 +255,7 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
     public decimal LifetimeBeats
     {
         get => (decimal)Math.Round(Symbol.LifetimeBeats, 3);
-        set => Change(s => s with { LifetimeBeats = Math.Max(0.05, (double)value) });
+        set => Change(s => s with { LifetimeBeats = value <= 0 ? 0 : Math.Max(0.05, (double)value) });   // 0: for good
     }
 
     /// <summary>The upward speed as it comes in, in percent of the text size per beat (negative comes in moving down).</summary>
@@ -414,6 +421,7 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
         OnPropertyChanged(nameof(HasHits));
         OnPropertyChanged(nameof(KitText));
         OnPropertyChanged(nameof(OverlayVisible));
+        OnPropertyChanged(nameof(OverlayLoop));
         OnPropertyChanged(nameof(HasVoice));
         RaiseSymbolChanged();
     }

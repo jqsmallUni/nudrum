@@ -133,6 +133,12 @@ public static class DrumCommands
         ChangeScope.Layout,
         project => WithDrumRows(project, DrumRows(project).RemoveRange(ids)));
 
+    /// <summary>Turns the overlay's loop mode on or off (each hit also on every row that shows its beat).</summary>
+    public static IEditCommand SetOverlayLoop(bool loop) => new EditCommand(
+        loop ? "Loop drum symbols" : "Drum symbols on one row",
+        ChangeScope.Look,
+        project => project.Visualisation.Look.DrumOverlay.Loop == loop ? project : WithOverlay(project, o => o with { Loop = loop }));
+
     /// <summary>Shows or hides the drum overlay.</summary>
     public static IEditCommand SetOverlayVisible(bool visible) => new EditCommand(
         visible ? "Show drum overlay" : "Hide drum overlay",

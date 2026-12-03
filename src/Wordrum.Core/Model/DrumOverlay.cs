@@ -12,6 +12,12 @@ public sealed record DrumOverlay
     /// <summary>Whether the overlay is drawn at all.</summary>
     public bool Visible { get; set; } = true;
 
+    /// <summary>
+    /// Loop: like the lyrics' loop mode, each hit is also drawn on every other row of its section that shows its beat
+    /// on screen (in the padding at either end), not only on its own row.
+    /// </summary>
+    public bool Loop { get; set; }
+
     /// <summary>Each voice's own symbol, for voices the user changed.</summary>
     public ImmutableDictionary<DrumVoiceId, DrumSymbol> Symbols { get; set; } = ImmutableDictionary<DrumVoiceId, DrumSymbol>.Empty;
 
@@ -98,8 +104,12 @@ public sealed record DrumSymbol
     /// <summary>Where it sits: how far below the words' baseline, in text sizes (negative is above it).</summary>
     public double Y { get; set; } = 0.45;
 
-    /// <summary>How long it stays after its hit, in beats. It fades out over the last quarter.</summary>
+    /// <summary>How long it stays after its hit, in beats; it fades out over the last quarter. 0: it stays for good.</summary>
     public double LifetimeBeats { get; set; } = 4;
+
+    /// <summary>A lifetime of 0: the symbol stays for good (unless it leaves with its row).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LivesForever => LifetimeBeats <= 0;
 
     /// <summary>
     /// How fast it is moving as it comes in, in text sizes per beat: up (positive) or down along <see cref="InVelocityY"/>,

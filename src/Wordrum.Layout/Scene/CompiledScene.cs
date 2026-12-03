@@ -182,7 +182,8 @@ public sealed record LayoutIssue(string Message, WordId? Word = null, SectionId?
 /// seconds) lets a frame find the symbols still on screen with one range lookup. <see cref="TextSize"/> is the lyrics'
 /// base font size in canvas units, the unit symbols are sized and placed in.
 /// </summary>
-public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime, float TextSize)
+/// <param name="Loop">Draw each hit on every row of its section that shows its beat on screen, as the lyrics' loop mode does.</param>
+public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime, float TextSize, bool Loop = false)
 {
     /// <summary>Index of the first event at or after <paramref name="seconds"/>.</summary>
     public int FirstAtOrAfter(double seconds)

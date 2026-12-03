@@ -127,7 +127,7 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         foreach (DrumVoice voice in drums.Kit)
         {
             DrumSymbol symbol = overlay.SymbolFor(voice, drums.Kit);
-            if (symbol.Shape == DrumSymbolShape.None || symbol.LifetimeBeats <= 0 || symbol.Size <= 0)
+            if (symbol.Shape == DrumSymbolShape.None || symbol.Size <= 0)
                 continue;
             voices[voice.Id] = (symbol, ParseColour(symbol.Colour ?? voice.Colour, SKColors.White));
         }
@@ -140,7 +140,9 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
         {
             if (!voices.TryGetValue(hit.VoiceId, out var look) || hit.Velocity <= 0)
                 continue;
-            double start = c.Tempo.SecondsAt(hit.At), end = c.Tempo.SecondsAtBeat(hit.At.Beats + look.Symbol.LifetimeBeats);
+            // A lifetime of 0 lives for good: it never ends, so every frame after the hit looks at it.
+            double start = c.Tempo.SecondsAt(hit.At);
+            double end = look.Symbol.LivesForever ? double.PositiveInfinity : c.Tempo.SecondsAtBeat(hit.At.Beats + look.Symbol.LifetimeBeats);
             events.Add(new DrumEvent(start, end, hit.At.Beats, hit.Id, hit.VoiceId, hit.Velocity, look.Symbol, look.Colour, moved.GetValueOrDefault(hit.Id),
                 look.Symbol.WordColour ? wordColour(start) : null));
             longest = Math.Max(longest, end - start);
@@ -149,7 +151,7 @@ public sealed class SceneCompiler(FontLibrary fonts) : IDisposable
             return null;
         events.Sort((a, b) => a.Seconds.CompareTo(b.Seconds));
         float textSize = (float)Math.Max(1, StyleResolver.Style(c.Vis.Look.Typography, null).Size * c.Height);
-        return new DrumTrack(events.ToImmutable(), longest, textSize);
+        return new DrumTrack(events.ToImmutable(), longest, textSize, overlay.Loop);
     }
 
     /// <summary>
