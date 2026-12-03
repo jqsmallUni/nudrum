@@ -79,6 +79,13 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
         set => workspace.Execute(DrumCommands.SetOverlayVisible(value));
     }
 
+    /// <summary>Loop: each hit also on every row that shows its beat, as in the lyrics' loop mode.</summary>
+    public bool OverlayLoop
+    {
+        get => Overlay.Loop;
+        set => workspace.Execute(DrumCommands.SetOverlayLoop(value));
+    }
+
     public bool HasKit => Voices.Count > 0;
 
     public bool HasHits => !Drums.Hits.IsDefaultOrEmpty;
@@ -138,6 +145,7 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
         new(DrumSymbolShape.Square, "Square"),
         new(DrumSymbolShape.Diamond, "Diamond"),
         new(DrumSymbolShape.Star, "Star"),
+        new(DrumSymbolShape.Cog, "Cog"),
         new(DrumSymbolShape.Line, "Line")
     ];
 
@@ -180,6 +188,51 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
 
     public bool HasOwnColour => Symbol.Colour is not null;
 
+    /// <summary>Takes the colour of the word sung as the hit plays (its rhyme colour, else its text colour).</summary>
+    public bool WordColour
+    {
+        get => Symbol.WordColour;
+        set => Change(s => s with { WordColour = value }, value ? "Colour drum symbols by word" : "Colour drum symbols by voice");
+    }
+
+    public decimal OpacityPercent
+    {
+        get => Percent(Symbol.Opacity);
+        set => Change(s => s with { Opacity = Math.Clamp(Fraction(value), 0, 1) });
+    }
+
+    public decimal GlowPercent
+    {
+        get => Percent(Symbol.Glow);
+        set => Change(s => s with { Glow = Math.Clamp(Fraction(value), 0, 1) });
+    }
+
+    /// <summary>How far the glow spreads, in percent of the text size.</summary>
+    public decimal GlowRadiusPercent
+    {
+        get => Percent(Symbol.GlowRadius);
+        set => Change(s => s with { GlowRadius = Math.Max(0, Fraction(value)) });
+    }
+
+    /// <summary>How soft the edges are, in percent of the text size.</summary>
+    public decimal BlurPercent
+    {
+        get => Percent(Symbol.Blur);
+        set => Change(s => s with { Blur = Math.Max(0, Fraction(value)) });
+    }
+
+    public decimal SpinDegrees
+    {
+        get => (decimal)Math.Round(Symbol.SpinDegrees, 1);
+        set => Change(s => s with { SpinDegrees = (double)value });
+    }
+
+    public bool FadeWithRow
+    {
+        get => Symbol.FadeWithRow;
+        set => Change(s => s with { FadeWithRow = value }, value ? "Drum symbols leave with their row" : "Drum symbols stay for their lifetime");
+    }
+
     [RelayCommand]
     private void UseVoiceColour() => Change(s => s with { Colour = null }, "Use the voice's colour");
 
@@ -202,7 +255,7 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
     public decimal LifetimeBeats
     {
         get => (decimal)Math.Round(Symbol.LifetimeBeats, 3);
-        set => Change(s => s with { LifetimeBeats = Math.Max(0.05, (double)value) });
+        set => Change(s => s with { LifetimeBeats = value <= 0 ? 0 : Math.Max(0.05, (double)value) });   // 0: for good
     }
 
     /// <summary>The upward speed as it comes in, in percent of the text size per beat (negative comes in moving down).</summary>
@@ -368,6 +421,7 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
         OnPropertyChanged(nameof(HasHits));
         OnPropertyChanged(nameof(KitText));
         OnPropertyChanged(nameof(OverlayVisible));
+        OnPropertyChanged(nameof(OverlayLoop));
         OnPropertyChanged(nameof(HasVoice));
         RaiseSymbolChanged();
     }
@@ -377,7 +431,8 @@ public sealed partial class DrumOverlayViewModel : ObservableObject
         foreach (string name in (string[])[
             nameof(HasOwnSymbol), nameof(Shape), nameof(IsShown), nameof(Outline), nameof(Invert), nameof(Colour), nameof(HasOwnColour),
             nameof(SizePercent), nameof(YPercent), nameof(LifetimeBeats), nameof(InVelocityYPercent), nameof(InVelocityXPercent),
-            nameof(InBeats), nameof(PopPercent)])
+            nameof(InBeats), nameof(PopPercent), nameof(WordColour), nameof(OpacityPercent), nameof(GlowPercent), nameof(GlowRadiusPercent),
+            nameof(BlurPercent), nameof(SpinDegrees), nameof(FadeWithRow)])
             OnPropertyChanged(name);
     }
 }

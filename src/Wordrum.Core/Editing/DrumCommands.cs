@@ -76,7 +76,7 @@ public static class DrumCommands
             : project);
 
     /// <summary>
-    /// Gives every other voice this voice's animation (lifetime, entrance and pop), keeping each voice's own symbol,
+    /// Gives every other voice this voice's animation (lifetime, entrance, pop, spin and leaving with the row), keeping each voice's own symbol,
     /// colour, size and height so the voices stay told apart.
     /// </summary>
     public static IEditCommand CopyAnimationToAll(DrumVoiceId from) => new EditCommand(
@@ -98,7 +98,9 @@ public static class DrumCommands
                     InVelocityX = model.InVelocityX,
                     InVelocityY = model.InVelocityY,
                     InBeats = model.InBeats,
-                    Pop = model.Pop
+                    Pop = model.Pop,
+                    SpinDegrees = model.SpinDegrees,
+                    FadeWithRow = model.FadeWithRow
                 });
             }
             return WithOverlay(project, o => o with { Symbols = symbols });
@@ -130,6 +132,12 @@ public static class DrumCommands
         "Reset drum symbol rows",
         ChangeScope.Layout,
         project => WithDrumRows(project, DrumRows(project).RemoveRange(ids)));
+
+    /// <summary>Turns the overlay's loop mode on or off (each hit also on every row that shows its beat).</summary>
+    public static IEditCommand SetOverlayLoop(bool loop) => new EditCommand(
+        loop ? "Loop drum symbols" : "Drum symbols on one row",
+        ChangeScope.Look,
+        project => project.Visualisation.Look.DrumOverlay.Loop == loop ? project : WithOverlay(project, o => o with { Loop = loop }));
 
     /// <summary>Shows or hides the drum overlay.</summary>
     public static IEditCommand SetOverlayVisible(bool visible) => new EditCommand(

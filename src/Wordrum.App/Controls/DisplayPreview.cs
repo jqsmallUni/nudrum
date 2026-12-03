@@ -375,7 +375,48 @@ public sealed class DisplayPreview : Control
         // Handles (editor only), and the drag's guide line and value.
         Handle[] handles = [.. Handles()];
         (float X, Handle Handle, string Label)? guide = drag is { } d && !double.IsNaN(d.Value) ? (d.X, d.Handle, d.Label) : null;
-        context.Custom(new PaintOperation(new Rect(Bounds.Size), frame, outlines, handles, guide));
+        context.Custom(new PaintOperation(new Rect(Bounds.Size), frame, outlines, handles, guide, buffer));
+    }
+
+    /// <summary>The offscreen image the frame is painted into at the canvas's own size; reused from frame to frame.</summary>
+    private readonly FrameBuffer buffer = new();
+
+    /// <summary>
+    /// The frame painted at the canvas's own resolution (its design size, at most 4K), then scaled to fit the preview.
+    /// Painting straight at the preview's size made blurs and glows, which are sized in canvas units, fall below a pixel
+    /// in a small window, where they render differently (mostly vanish); this way the preview always looks as it does
+    /// full screen and as an export at the canvas's size. Used only on the render thread.
+    /// </summary>
+    private sealed class FrameBuffer
+    {
+        private const int MaximumSide = 3840;
+        private SKSurface? surface;
+        private GRContext? context;
+        private int width, height;
+
+        /// <summary>Paints <paramref name="frame"/> at canvas resolution and returns the image to scale onto the screen.</summary>
+        public SKImage? Paint(FrameDescription frame, GRContext? gpu)
+        {
+            float scale = Math.Min(1, MaximumSide / Math.Max(frame.Width, frame.Height));
+            int w = Math.Max(1, (int)Math.Round(frame.Width * scale)), h = Math.Max(1, (int)Math.Round(frame.Height * scale));
+            if (surface is null || w != width || h != height || !ReferenceEquals(gpu, context))
+            {
+                surface?.Dispose();
+                var info = new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul);
+                surface = (gpu is not null ? SKSurface.Create(gpu, false, info) : null) ?? SKSurface.Create(info);
+                (width, height, context) = (w, h, gpu);
+            }
+            if (surface is null)
+                return null;
+            SKCanvas canvas = surface.Canvas;
+            canvas.Clear(SKColors.Transparent);
+            canvas.Save();
+            canvas.Scale(scale);
+            FramePainter.Paint(canvas, frame);
+            canvas.Restore();
+            canvas.Flush();
+            return surface.Snapshot();
+        }
     }
 
     /// <summary>Boxes around the selected drum symbols (the outline adds its own margin).</summary>
@@ -390,7 +431,7 @@ public sealed class DisplayPreview : Control
         })];
     }
 
-    private sealed class PaintOperation(Rect bounds, FrameDescription frame, SKRect[] outlines, Handle[] handles, (float X, Handle Handle, string Label)? guide) : ICustomDrawOperation
+    private sealed class PaintOperation(Rect bounds, FrameDescription frame, SKRect[] outlines, Handle[] handles, (float X, Handle Handle, string Label)? guide, FrameBuffer buffer) : ICustomDrawOperation
     {
         public Rect Bounds { get; } = bounds;
 
@@ -406,7 +447,17 @@ public sealed class DisplayPreview : Control
             var area = new SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height);
             if (area.Width < 2 || area.Height < 2)
                 return;
-            SKMatrix matrix = FramePainter.PaintFitted(lease.SkCanvas, frame, area);
+            // Canvas units to the preview: scaled to fit, centred (as FramePainter.PaintFitted places it).
+            float fit = Math.Min(area.Width / frame.Width, area.Height / frame.Height);
+            SKMatrix matrix = SKMatrix.CreateScaleTranslation(fit, fit, (area.Width - frame.Width * fit) / 2, (area.Height - frame.Height * fit) / 2);
+            using (SKImage? image = buffer.Paint(frame, lease.GrContext))
+            {
+                var target = new SKRect(matrix.TransX, matrix.TransY, matrix.TransX + frame.Width * fit, matrix.TransY + frame.Height * fit);
+                if (image is not null)
+                    lease.SkCanvas.DrawImage(image, target, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+                else
+                    FramePainter.PaintFitted(lease.SkCanvas, frame, area);
+            }
             if (outlines.Length == 0 && handles.Length == 0)
                 return;
             SKCanvas canvas = lease.SkCanvas;

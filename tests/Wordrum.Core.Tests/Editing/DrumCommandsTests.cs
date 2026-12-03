@@ -102,16 +102,16 @@ public class DrumCommandsTests
         Project p = WithKit();
         DrumVoiceId kick = Voice(p, DrumKind.Kick), snare = Voice(p, DrumKind.Snare), hats = Voice(p, DrumKind.HiHat);
         DrumSymbol Of(Project q, DrumVoiceId id) => q.Visualisation.Look.DrumOverlay.SymbolFor(q.Song.Drums.Kit.First(v => v.Id == id), q.Song.Drums.Kit);
-        Assert.Equal((DrumSymbolShape.Square, DrumSymbolShape.Diamond, DrumSymbolShape.Dot), (Of(p, kick).Shape, Of(p, snare).Shape, Of(p, hats).Shape));
+        Assert.Equal((DrumSymbolShape.Dot, DrumSymbolShape.Cog, DrumSymbolShape.Line), (Of(p, kick).Shape, Of(p, snare).Shape, Of(p, hats).Shape));
         Assert.True(Of(p, snare).Y < Of(p, hats).Y && Of(p, hats).Y < Of(p, kick).Y);   // above, through and below the words
 
         p = DrumCommands.SetSymbol(kick, s => s with { LifetimeBeats = 8, InVelocityY = 0 }).Apply(p);
         DrumSymbol own = p.Visualisation.Look.DrumOverlay.Symbols[kick];
-        Assert.Equal((DrumSymbolShape.Square, 8.0), (own.Shape, own.LifetimeBeats));   // the rest of the default is kept
+        Assert.Equal((DrumSymbolShape.Dot, 8.0), (own.Shape, own.LifetimeBeats));   // the rest of the default is kept
 
         Project copied = DrumCommands.CopyAnimationToAll(kick).Apply(p);
         Assert.All([snare, hats], id => Assert.Equal((8.0, 0.0), (Of(copied, id).LifetimeBeats, Of(copied, id).InVelocityY)));
-        Assert.Equal((DrumSymbolShape.Diamond, Of(p, snare).Y), (Of(copied, snare).Shape, Of(copied, snare).Y));   // keeps its look and place
+        Assert.Equal((DrumSymbolShape.Cog, Of(p, snare).Y), (Of(copied, snare).Shape, Of(copied, snare).Y));   // keeps its look and place
 
         Assert.False(DrumCommands.ResetSymbol(kick).Apply(p).Visualisation.Look.DrumOverlay.Symbols.ContainsKey(kick));
         Assert.False(DrumCommands.RemoveVoice(kick).Apply(p).Visualisation.Look.DrumOverlay.Symbols.ContainsKey(kick));

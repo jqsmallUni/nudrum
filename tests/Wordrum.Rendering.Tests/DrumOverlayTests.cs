@@ -25,7 +25,10 @@ public class DrumOverlayTests
     public void A_symbol_appears_on_its_hit_holds_and_fades_over_the_last_quarter_of_its_lifetime()
     {
         (Project p, DrumVoiceId kick, _) = Song();
-        p = DrumCommands.SetSymbol(kick, s => s with { InVelocityY = 0, Pop = 0 }).Apply(p);   // 4 beats = 2 s
+        p = DrumCommands.SetSymbol(kick, s => s with
+        {
+            Shape = DrumSymbolShape.Square, InVelocityX = 0, InVelocityY = 0, Pop = 0, SpinDegrees = 0, LifetimeBeats = 4, FadeWithRow = false
+        }).Apply(p);                                                          // 4 beats = 2 s
         p = DrumCommands.AddHit(kick, Tick.FromBeats(2)).Apply(p);          // at 1 s
 
         Assert.Empty(At(p, 0.99).Symbols);
@@ -64,8 +67,9 @@ public class DrumOverlayTests
             p = DrumCommands.AddHit(voice, Tick.FromBeats(2)).Apply(p);
 
         List<SymbolItem> symbols = [.. At(p, 1.5).Symbols.OrderBy(s => s.Centre.Y)];
-        Assert.Equal([DrumSymbolShape.Diamond, DrumSymbolShape.Dot, DrumSymbolShape.Square], symbols.Select(s => s.Shape));   // above, through, below
-        Assert.True(symbols[0].Outline && symbols[1].Invert);
+        Assert.Equal([DrumSymbolShape.Cog, DrumSymbolShape.Line, DrumSymbolShape.Dot], symbols.Select(s => s.Shape));   // snare, hi-hat, kick, top down
+        Assert.True(symbols[0].Invert && symbols[0].Glow > 0 && symbols[2].Invert);   // snare and kick invert and glow, as designed
+        Assert.Equal(0.65f, symbols[1].Alpha, 2);                                    // the hi-hat is see-through
 
         Assert.Equal(2, At(DrumCommands.SetSymbol(snare, s => s with { Shape = DrumSymbolShape.None }).Apply(p), 1.5).Symbols.Count);
         Assert.Empty(At(DrumCommands.SetOverlayVisible(false).Apply(p), 1.5).Symbols);
@@ -91,5 +95,32 @@ public class DrumOverlayTests
 
         Assert.True(AlphaAtCentre(new PaintOptions { Background = false, Lyrics = false }) > 200);
         Assert.True(AlphaAtCentre(new PaintOptions { Background = false, Drums = false }) < 40);   // at most a faint beat line
+    }
+
+    [Fact]
+    public void The_pop_overshoots_and_the_spin_swings_past_upright_before_both_settle()
+    {
+        Assert.Equal(0.15f, DrumSymbols.PopScale(0.5, 0), 3);
+        Assert.Equal(1.5f, DrumSymbols.PopScale(0.5, 0.06), 3);               // past full size
+        Assert.Equal(0.85f, DrumSymbols.PopScale(0.5, 0.14), 3);              // then under
+        Assert.Equal(1f, DrumSymbols.PopScale(0.5, 0.3), 3);
+        Assert.Equal(1f, DrumSymbols.PopScale(0, 0), 3);                      // no pop: full size at once
+
+        Assert.Equal(1, DrumSymbols.SpinShare(0), 3);
+        Assert.Equal(-0.24, DrumSymbols.SpinShare(0.16), 3);                  // a quarter past upright
+        Assert.Equal(0, DrumSymbols.SpinShare(0.5), 3);
+    }
+
+    [Fact]
+    public void A_lifetime_of_zero_keeps_the_symbol_for_good()
+    {
+        (Project p, DrumVoiceId kick, _) = Song();
+        p = DrumCommands.SetSymbol(kick, s => s with { LifetimeBeats = 0, FadeWithRow = false }).Apply(p);
+        p = DrumCommands.AddHit(kick, Tick.FromBeats(2)).Apply(p);           // at 1 s
+
+        Assert.Empty(At(p, 0.99).Symbols);
+        Assert.Equal(1f, Assert.Single(At(p, 1.5).Symbols).Alpha, 3);
+        Assert.Equal(1f, Assert.Single(At(p, 600).Symbols).Alpha, 3);          // ten minutes on, still there
+        Assert.DoesNotContain("livesForever", Wordrum.Core.Persistence.ProjectSerializer.Serialize(p));
     }
 }

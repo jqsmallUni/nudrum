@@ -115,7 +115,8 @@ public class FrameEvaluatorTests : IDisposable
                             CameraWidth = 4,
                             CameraPaddingLeft = 2,
                             CameraPaddingRight = 2,
-                            ActiveRowPosition = 0.5
+                            ActiveRowPosition = 0.5,
+                            Ruler = new BeatRulerSettings { Look = RulerLook.Strip }
                         }
                     }
                 }
@@ -154,18 +155,30 @@ public class FrameEvaluatorTests : IDisposable
         });
 
         // Once in place (after the entrance) and later, with the display moved on: always on the syllable's beat, the
-        // kick 0.45 text sizes below its baseline and the snare 1.25 above.
+        // kick 0.04 text sizes below its baseline and the snare 0.72 above.
         foreach (double seconds in (double[])[onset + 0.5 * Beat, onset + 2.9 * Beat])
         {
             FrameDescription frame = FrameEvaluator.Evaluate(scene, seconds);
             GlyphItem glyph = frame.Glyphs.Single(g => g.Syllable == round.Syllable);
-            SymbolItem kick = frame.Symbols.Single(s => s.Shape == DrumSymbolShape.Square);
-            SymbolItem snare = frame.Symbols.Single(s => s.Shape == DrumSymbolShape.Diamond);
+            SymbolItem kick = frame.Symbols.Single(s => s.Shape == DrumSymbolShape.Dot);
+            SymbolItem snare = frame.Symbols.Single(s => s.Shape == DrumSymbolShape.Cog);
             Assert.All([kick, snare], s => Assert.Equal(glyph.X, s.Centre.X, 2));
-            Assert.Equal(glyph.Y + 0.45f * scene.Drums!.TextSize, kick.Centre.Y, 2);
-            Assert.Equal(glyph.Y - 1.25f * scene.Drums!.TextSize, snare.Centre.Y, 2);
+            Assert.Equal(glyph.Y + 0.04f * scene.Drums!.TextSize, kick.Centre.Y, 2);
+            Assert.Equal(glyph.Y - 0.72f * scene.Drums!.TextSize, snare.Centre.Y, 2);
         }
-        Assert.Empty(FrameEvaluator.Evaluate(scene, onset + 4.01 * Beat).Symbols); // gone after four beats
+        // "round" is on the last row, so nothing makes them leave early: they stay for their 16-beat lifetime.
+        Assert.Equal(2, FrameEvaluator.Evaluate(scene, onset + 10 * Beat).Symbols.Count);
+
+        // A hit on the first row leaves with it: gone just after the next row starts.
+        GlyphRun back = lyrics.Runs[0];
+        CompiledScene early = Compile(p =>
+        {
+            p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
+            return Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[0].Id, p.Song.TempoMap.TickAt(lyrics.Timing[back.Timing].Onset)).Apply(p);
+        });
+        double next = early.Rows[back.Row + 1].ActiveFrom;
+        Assert.NotEmpty(FrameEvaluator.Evaluate(early, next - 0.01).Symbols);
+        Assert.Empty(FrameEvaluator.Evaluate(early, next + 0.25).Symbols);
     }
 
     [Fact]
@@ -380,5 +393,94 @@ public class FrameEvaluatorTests : IDisposable
         SymbolItem end = FrameEvaluator.Evaluate(right, seconds).Symbols.Single();
         Assert.Equal(start.Centre.X + 4 * 240, end.Centre.X, 2);                // the end of the row before: 4 beats right
         Assert.Equal(start.Centre.Y - right.RowSpacing, end.Centre.Y, 2);       // and a row up
+    }
+
+    [Fact]
+    public void The_grid_ruler_draws_faded_lines_behind_the_row_numbers_and_springing_syllable_marks()
+    {
+        CompiledScene scene = Compile(p => p with
+        {
+            Visualisation = p.Visualisation with
+            {
+                Layout = p.Visualisation.Layout with
+                {
+                    Placement = p.Visualisation.Layout.Placement with
+                    {
+                        Standard = p.Visualisation.Layout.Placement.Standard with { Ruler = new BeatRulerSettings { Look = RulerLook.Grid } }
+                    }
+                }
+            }
+        });
+        FrameDescription frame = FrameEvaluator.Evaluate(scene, 3 * Beat);
+        GridFrame grid = Assert.IsType<GridFrame>(frame.Grid);
+        Assert.Null(frame.Ruler);
+        Assert.Empty(frame.Lines);                                                // the grid replaces the beat lines
+
+        // 240 px a beat: 16ths are 60 px apart, so every 16th has a line; the downbeat's is the longest and brightest.
+        Assert.Equal(60, grid.Lines[1].X - grid.Lines[0].X, 2);
+        GridLineItem bar = grid.Lines.First(l => Math.Abs(l.X - 480) < 0.01);    // x 480: the first downbeat
+        Assert.All(grid.Lines, l => Assert.True(l.Bottom - l.Top <= bar.Bottom - bar.Top + 0.01 && l.Colour.Alpha <= bar.Colour.Alpha));
+        Assert.Contains(grid.Labels, l => l.Text == "1" && Math.Abs(l.X - 480) < 20);
+        float baseline = frame.Glyphs[0].Y;
+        Assert.All(grid.Labels, l => Assert.True(l.Y > baseline));               // numbers below the words
+
+        // Every syllable sung so far on the row has a mark below the words; one just starting is still springing up.
+        Assert.Equal(4, grid.Marks.Count);
+        Assert.All(grid.Marks, m => Assert.True(m.Y > baseline));
+        double onset = scene.Timing[scene.Runs[1].Timing].Onset;
+        MarkItem springing = FrameEvaluator.Evaluate(scene, onset + 0.01).Grid!.Marks[1];
+        Assert.True(springing.Height < grid.Marks[1].Height);
+    }
+
+    [Fact]
+    public void Rhymes_can_colour_the_words_instead_of_blocks_and_hi_hats_take_the_word_colour()
+    {
+        Project Look(Project p, RhymeLook look) => p with
+        {
+            Visualisation = p.Visualisation with
+            {
+                Look = p.Visualisation.Look with { LyricDisplay = p.Visualisation.Look.LyricDisplay with { RhymeLook = look } }
+            }
+        };
+        CompiledScene blocks = Compile(p => Look(p, RhymeLook.Blocks));
+        GlyphRun block = blocks.Runs[3];                                          // "block", rhymed red
+        double seconds = blocks.Timing[block.Timing].Onset + 0.1;
+        SKColor red = blocks.Bands.First(b => b.Run == block.Index).Colour;
+
+        FrameDescription withBlocks = FrameEvaluator.Evaluate(blocks, seconds);
+        Assert.NotEmpty(withBlocks.Bands);
+        Assert.NotEqual(red, withBlocks.Glyphs.Single(g => g.Syllable == block.Syllable).Colour);
+
+        CompiledScene text = Compile(p =>
+        {
+            p = Look(p, RhymeLook.Text);
+            p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
+            return Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[2].Id, p.Song.TempoMap.TickAt(seconds - 0.05)).Apply(p);   // a hi-hat in "block"
+        });
+        FrameDescription coloured = FrameEvaluator.Evaluate(text, seconds);
+        Assert.Empty(coloured.Bands);
+        Assert.Equal(red, coloured.Glyphs.Single(g => g.Syllable == block.Syllable).Colour);
+        Assert.Equal(red, coloured.Symbols.Single().Colour);                      // the hi-hat takes the word's rhyme colour
+    }
+
+    [Fact]
+    public void In_loop_mode_a_drum_symbol_also_shows_on_the_rows_that_show_its_beat()
+    {
+        Wordrum.Core.Time.Tick at = Wordrum.Core.Time.Tick.FromBeats(4);         // row 1's first beat
+        CompiledScene Scene(bool loop) => Compile(p =>
+        {
+            p = Wordrum.Core.Editing.DrumCommands.AddDefaultKit().Apply(p);
+            p = Wordrum.Core.Editing.DrumCommands.SetOverlayLoop(loop).Apply(p);
+            return Wordrum.Core.Editing.DrumCommands.AddHit(p.Song.Drums.Kit[0].Id, at).Apply(p);   // a kick
+        });
+        CompiledScene single = Scene(false), looped = Scene(true);
+        double seconds = single.TempoMap.SecondsAt(at) + Beat;
+
+        SymbolItem own = Assert.Single(FrameEvaluator.Evaluate(single, seconds).Symbols);
+        List<SymbolItem> both = [.. FrameEvaluator.Evaluate(looped, seconds).Symbols.OrderBy(s => s.Centre.Y)];
+        Assert.Equal(2, both.Count);
+        Assert.Equal(own.Centre, both[1].Centre);                                 // its own row, as before
+        Assert.Equal(own.Centre.X + 4 * 240, both[0].Centre.X, 2);                // and the row above, 4 beats on, in its right padding
+        Assert.Equal(own.Centre.Y - looped.RowSpacing, both[0].Centre.Y, 2);
     }
 }

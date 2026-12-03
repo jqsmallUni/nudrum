@@ -12,6 +12,12 @@ public sealed record DrumOverlay
     /// <summary>Whether the overlay is drawn at all.</summary>
     public bool Visible { get; set; } = true;
 
+    /// <summary>
+    /// Loop: like the lyrics' loop mode, each hit is also drawn on every other row of its section that shows its beat
+    /// on screen (in the padding at either end), not only on its own row.
+    /// </summary>
+    public bool Loop { get; set; }
+
     /// <summary>Each voice's own symbol, for voices the user changed.</summary>
     public ImmutableDictionary<DrumVoiceId, DrumSymbol> Symbols { get; set; } = ImmutableDictionary<DrumVoiceId, DrumSymbol>.Empty;
 
@@ -38,8 +44,11 @@ public enum DrumSymbolShape
     Diamond,
     Star,
 
-    /// <summary>A short upright stroke.</summary>
-    Line
+    /// <summary>A short upright stroke with rounded ends.</summary>
+    Line,
+
+    /// <summary>An eight-pointed cog with a round hole in the middle.</summary>
+    Cog
 }
 
 /// <summary>
@@ -63,40 +72,92 @@ public sealed record DrumSymbol
     /// <summary>The colour (#RRGGBB or #AARRGGBB); null uses the voice's colour.</summary>
     public string? Colour { get; set; }
 
+    /// <summary>
+    /// Takes the colour of the word being sung when the hit plays: its rhyme colour, or its text colour. Hits with no
+    /// word under them use <see cref="Colour"/>.
+    /// </summary>
+    public bool WordColour { get; set; }
+
+    /// <summary>How opaque the symbol is, 0..1 (a hit's velocity dims it further).</summary>
+    public double Opacity { get; set; } = 1;
+
+    /// <summary>A glow around the symbol in its own colour: how strong, 0..1 (0: none).</summary>
+    public double Glow { get; set; }
+
+    /// <summary>How far the glow spreads, in text sizes.</summary>
+    public double GlowRadius { get; set; } = 0.042;
+
+    /// <summary>
+    /// How blurred the symbol is, in text sizes (0: sharp), as Figma's layer blur measures it: the Gaussian's deviation is
+    /// half this.
+    /// </summary>
+    public double Blur { get; set; }
+
+    /// <summary>How far it's turned as it comes in, in degrees; it swings a little past upright, then settles.</summary>
+    public double SpinDegrees { get; set; }
+
+    /// <summary>
+    /// Leaves with its row: fades out as the next row of words starts, even before its lifetime is up.
+    /// </summary>
+    public bool FadeWithRow { get; set; }
+
     /// <summary>The symbol's height, in text sizes.</summary>
     public double Size { get; set; } = 0.3;
 
     /// <summary>Where it sits: how far below the words' baseline, in text sizes (negative is above it).</summary>
     public double Y { get; set; } = 0.45;
 
-    /// <summary>How long it stays after its hit, in beats. It fades out over the last quarter.</summary>
+    /// <summary>How long it stays after its hit, in beats; it fades out over the last quarter. 0: it stays for good.</summary>
     public double LifetimeBeats { get; set; } = 4;
+
+    /// <summary>A lifetime of 0: the symbol stays for good (unless it leaves with its row).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LivesForever => LifetimeBeats <= 0;
 
     /// <summary>
     /// How fast it is moving as it comes in, in text sizes per beat: up (positive) or down along <see cref="InVelocityY"/>,
     /// right (positive) or left along <see cref="InVelocityX"/>. It slows to a stop at its place over
     /// <see cref="InBeats"/>, so it starts half that distance away. Both 0: it appears in place.
     /// </summary>
-    public double InVelocityY { get; set; } = 1.6;
+    public double InVelocityY { get; set; } = 0.65;
 
-    public double InVelocityX { get; set; }
+    public double InVelocityX { get; set; } = 1.13;
 
     /// <summary>How long the entrance takes, in beats.</summary>
-    public double InBeats { get; set; } = 0.25;
-
-    /// <summary>How much it swells as its hit plays (0.8: 80% bigger, settling back over a moment).</summary>
-    public double Pop { get; set; } = 0.8;
+    public double InBeats { get; set; } = 0.3;
 
     /// <summary>
-    /// A voice's symbol until the user changes it, after the drum overlay sketches: the kick a solid square below the
-    /// words, the snare an open diamond above them, the hi-hat a small inverted dot through them. Other voices get a
-    /// star, each a step further below.
+    /// How much it overshoots as it pops in: it grows from small to this much bigger than its size (0.5: 50%), dips a
+    /// little under, then settles, all in about a fifth of a second. 0: it appears at its size.
+    /// </summary>
+    public double Pop { get; set; } = 0.5;
+
+    /// <summary>
+    /// A voice's symbol until the user changes it, after the drum hit animation designs (Wordrum – Drum Hit Animations):
+    /// the snare a white cog near the top of the words, the hi-hat a thin tick in the colour of the word it falls in,
+    /// the kick a white dot on the baseline. Snares and kicks invert what's behind them and glow; all of them pop or
+    /// slide in from the lower left and leave with their row. Other voices get a star, each a step further below.
     /// </summary>
     public static DrumSymbol DefaultFor(DrumKind kind, int lane) => kind switch
     {
-        DrumKind.Kick => new DrumSymbol { Shape = DrumSymbolShape.Square, Size = 0.3, Y = 0.45 },
-        DrumKind.Snare => new DrumSymbol { Shape = DrumSymbolShape.Diamond, Outline = true, Size = 0.39, Y = -1.25 },
-        DrumKind.HiHat => new DrumSymbol { Shape = DrumSymbolShape.Dot, Invert = true, Colour = "#FFFFFF", Size = 0.17, Y = -0.42 },
-        _ => new DrumSymbol { Shape = DrumSymbolShape.Star, Size = 0.33, Y = 0.9 + 0.4 * Math.Max(0, lane - 3) }
+        DrumKind.Kick => new DrumSymbol
+        {
+            Shape = DrumSymbolShape.Dot, Colour = "#FFFFFF", Invert = true, Size = 0.14, Y = 0.04,
+            Glow = 0.35, GlowRadius = 0.042, Blur = 0.011, Pop = 0.5, InVelocityX = 1.13, InVelocityY = 0.65, InBeats = 0.3,
+            FadeWithRow = true, LifetimeBeats = 16
+        },
+        DrumKind.Snare => new DrumSymbol
+        {
+            Shape = DrumSymbolShape.Cog, Colour = "#FFFFFF", Invert = true, Size = 0.22, Y = -0.72,
+            Glow = 0.35, GlowRadius = 0.042, Blur = 0.011, Pop = 0.5, SpinDegrees = -25, InVelocityX = 1.13, InVelocityY = 0.65, InBeats = 0.3,
+            FadeWithRow = true, LifetimeBeats = 16
+        },
+        DrumKind.HiHat => new DrumSymbol
+        {
+            Shape = DrumSymbolShape.Line, WordColour = true, Colour = "#F3F0EE", Opacity = 0.65, Size = 0.12, Y = -0.67,
+            Glow = 0.25, GlowRadius = 0.042, Blur = 0.0056, Pop = 0, InVelocityX = 1.35, InVelocityY = 0.78, InBeats = 0.25,
+            FadeWithRow = true, LifetimeBeats = 16
+        },
+        _ => new DrumSymbol { Shape = DrumSymbolShape.Star, Size = 0.18, Y = 0.3 + 0.3 * Math.Max(0, lane - 3), FadeWithRow = true, LifetimeBeats = 16 }
     };
 }

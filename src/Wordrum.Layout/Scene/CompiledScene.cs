@@ -69,8 +69,10 @@ public sealed record CompiledScene(
 }
 
 /// <summary>
-/// The beat ruler's look: where the strip is on the canvas, its colours, and the typefaces for its numbers. What it
-/// shows (the active row's beats and syllables) is worked out each frame.
+/// The beat ruler's look: a grid behind the active row (<see cref="RulerLook.Grid"/>) or a strip along the bottom; where
+/// the strip is on the canvas, the colours, and the typefaces for its numbers. <see cref="TextSize"/> (the lyrics' base
+/// font size, in canvas units) is what the grid is measured in. What it shows (the active row's beats and syllables) is
+/// worked out each frame.
 /// </summary>
 public sealed record RulerStyle(
     SKRect Strip,
@@ -86,7 +88,10 @@ public sealed record RulerStyle(
     SKColor Playhead,
     SKTypeface LabelFace,
     SKTypeface BarLabelFace,
-    bool BarNumbers = false);
+    bool BarNumbers = false,
+    RulerLook Look = RulerLook.Strip,
+    SyllableMark Marks = SyllableMark.Tick,
+    float TextSize = 72);
 
 /// <summary>
 /// Beat lines behind the text, every <see cref="Spacing"/> beats of the active row: their colour and thickness in canvas
@@ -177,7 +182,8 @@ public sealed record LayoutIssue(string Message, WordId? Word = null, SectionId?
 /// seconds) lets a frame find the symbols still on screen with one range lookup. <see cref="TextSize"/> is the lyrics'
 /// base font size in canvas units, the unit symbols are sized and placed in.
 /// </summary>
-public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime, float TextSize)
+/// <param name="Loop">Draw each hit on every row of its section that shows its beat on screen, as the lyrics' loop mode does.</param>
+public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestLifetime, float TextSize, bool Loop = false)
 {
     /// <summary>Index of the first event at or after <paramref name="seconds"/>.</summary>
     public int FirstAtOrAfter(double seconds)
@@ -200,4 +206,5 @@ public sealed record DrumTrack(ImmutableArray<DrumEvent> Events, double LongestL
 /// beat (where it goes across, on the row holding that beat), its velocity, its voice's symbol and colour, and how
 /// many rows the user moved it from its default row (<see cref="RowShift"/>).
 /// </summary>
-public readonly record struct DrumEvent(double Seconds, double EndSeconds, double Beat, DrumHitId Hit, DrumVoiceId Voice, float Velocity, DrumSymbol Symbol, SKColor Colour, int RowShift = 0);
+/// <param name="WordColour">The colour of the word being sung as the hit plays (its rhyme colour, or its text colour), or null when no word is.</param>
+public readonly record struct DrumEvent(double Seconds, double EndSeconds, double Beat, DrumHitId Hit, DrumVoiceId Voice, float Velocity, DrumSymbol Symbol, SKColor Colour, int RowShift = 0, SKColor? WordColour = null);

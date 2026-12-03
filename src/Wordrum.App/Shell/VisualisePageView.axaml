@@ -110,10 +110,13 @@
               </StackPanel>
             </Expander.Header>
             <StackPanel Spacing="6">
-            <Grid ColumnDefinitions="118,*">
-              <TextBlock Classes="label" Text="Padding (% height)" VerticalAlignment="Center"
+            <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto" RowSpacing="4">
+              <TextBlock Classes="label" Text="Show rhymes as" VerticalAlignment="Center"
+                         ToolTip.Tip="A block of the rhyme's colour behind the words, or the words themselves in that colour" />
+              <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DisplaySettingsViewModel.RhymeLooks}" SelectedItem="{Binding Settings.RhymeLookChoice}" />
+              <TextBlock Grid.Row="1" Classes="label" Text="Padding (% height)" VerticalAlignment="Center" IsVisible="{Binding Settings.RhymeBlocks}"
                          ToolTip.Tip="Extra space every rhyme highlight gets around its text, as a percentage of the screen height" />
-              <NumericUpDown Grid.Column="1" Value="{Binding Settings.RhymePaddingPercent}" Minimum="0" Maximum="10" Increment="0.1" FormatString="0.##" />
+              <NumericUpDown Grid.Row="1" Grid.Column="1" IsVisible="{Binding Settings.RhymeBlocks}" Value="{Binding Settings.RhymePaddingPercent}" Minimum="0" Maximum="10" Increment="0.1" FormatString="0.##" />
             </Grid>
             <Grid ColumnDefinitions="*,4,*">
               <Button Content="Suggest rhymes" Command="{Binding Selected.SuggestRhymesCommand}" HorizontalAlignment="Stretch"
@@ -343,10 +346,19 @@
             <Expander.Header><TextBlock Classes="strong" Text="Beat ruler" /></Expander.Header>
             <StackPanel Spacing="6">
               <CheckBox Content="Show the beat ruler" IsChecked="{Binding Settings.RulerVisible}"
-                        ToolTip.Tip="A strip along the bottom with the active row's beats (numbered) and syllables (tall ticks for stressed ones)" />
+                        ToolTip.Tip="The active row's beats (numbered) and syllables (tall marks for stressed ones)" />
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto" RowSpacing="4" IsEnabled="{Binding Settings.RulerVisible}">
+                <TextBlock Classes="label" Text="Look" VerticalAlignment="Center"
+                           ToolTip.Tip="Grid: faded beat lines behind the active row, with beat numbers and the syllables below the words. Strip: a bar along the bottom of the screen." />
+                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DisplaySettingsViewModel.RulerLooks}" SelectedItem="{Binding Settings.RulerLookChoice}" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Syllable marks" VerticalAlignment="Center" IsVisible="{Binding !Settings.IsStripRuler}"
+                           ToolTip.Tip="How each syllable is marked below the words as it's sung: stressed ones bright and tall" />
+                <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" IsVisible="{Binding !Settings.IsStripRuler}"
+                          ItemsSource="{x:Static visualise:DisplaySettingsViewModel.SyllableMarks}" SelectedItem="{Binding Settings.SyllableMarkChoice}" />
+              </Grid>
               <CheckBox Content="Bar numbers on downbeats" IsChecked="{Binding Settings.RulerBarNumbers}" IsEnabled="{Binding Settings.RulerVisible}"
                         ToolTip.Tip="Label each bar's downbeat with the bar's number; off, it's labelled 1 like the beat it is" />
-              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Settings.RulerVisible}">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" IsEnabled="{Binding Settings.RulerVisible}" IsVisible="{Binding Settings.IsStripRuler}">
                 <TextBlock Classes="label" Text="Height (%)" VerticalAlignment="Center" ToolTip.Tip="The strip's height, in percent of the screen height" />
                 <NumericUpDown Grid.Column="1" Value="{Binding Settings.RulerHeightPercent}" Minimum="1" Maximum="40" Increment="0.5" FormatString="0.##" />
                 <TextBlock Grid.Row="1" Classes="label" Text="Bottom gap (%)" VerticalAlignment="Center" ToolTip.Tip="Space below the strip, in percent of the screen height" />
@@ -461,6 +473,8 @@
             <Expander.Header><TextBlock Classes="strong" Text="Drums" /></Expander.Header>
             <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasProject}">
               <CheckBox IsChecked="{Binding DrumOverlay.OverlayVisible}" Content="Show the drum overlay" />
+              <CheckBox IsChecked="{Binding DrumOverlay.OverlayLoop}" IsEnabled="{Binding DrumOverlay.OverlayVisible}" Content="Loop (on every row that shows the beat)"
+                        ToolTip.Tip="Like the lyrics' Loop row mode: each hit is also drawn on the other rows that show its beat, in the padding at either end" />
               <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding DrumOverlay.KitText}"
                          IsVisible="{Binding DrumOverlay.KitText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <Grid ColumnDefinitions="118,*" IsVisible="{Binding DrumOverlay.HasKit}">
@@ -495,7 +509,7 @@
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumOverlay}">
             <Expander.Header><TextBlock Classes="strong" Text="Symbol" /></Expander.Header>
             <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasVoice}">
-              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
                 <TextBlock Classes="label" Text="Symbol" VerticalAlignment="Center" />
                 <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static visualise:DrumOverlayViewModel.Shapes}" SelectedItem="{Binding DrumOverlay.Shape}" />
                 <TextBlock Grid.Row="1" Classes="label" Text="Colour" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
@@ -506,6 +520,19 @@
                           Command="{Binding DrumOverlay.UseVoiceColourCommand}" IsVisible="{Binding DrumOverlay.HasOwnColour}" ToolTip.Tip="Use the voice's colour" />
                 </Grid>
                 <CheckBox Grid.Row="2" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" IsChecked="{Binding DrumOverlay.Outline}" Content="Outline only" />
+                <CheckBox Grid.Row="6" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" IsChecked="{Binding DrumOverlay.WordColour}" Content="Colour of the word sung"
+                          ToolTip.Tip="Take the rhyme colour (else the text colour) of the word being sung as the hit plays; the colour above is for hits between words" />
+                <TextBlock Grid.Row="7" Classes="label" Text="Opacity (%)" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}" />
+                <NumericUpDown Grid.Row="7" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" Value="{Binding DrumOverlay.OpacityPercent}" Minimum="0" Maximum="100" Increment="5" FormatString="0" />
+                <TextBlock Grid.Row="8" Classes="label" Text="Glow (%)" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
+                           ToolTip.Tip="A soft glow around the symbol in its own colour: how strong" />
+                <NumericUpDown Grid.Row="8" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" Value="{Binding DrumOverlay.GlowPercent}" Minimum="0" Maximum="100" Increment="5" FormatString="0" />
+                <TextBlock Grid.Row="9" Classes="label" Text="Glow size (%)" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
+                           ToolTip.Tip="How far the glow spreads, in percent of the text size" />
+                <NumericUpDown Grid.Row="9" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" Value="{Binding DrumOverlay.GlowRadiusPercent}" Minimum="0" Maximum="100" Increment="0.5" FormatString="0.##" />
+                <TextBlock Grid.Row="10" Classes="label" Text="Blur (%)" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
+                           ToolTip.Tip="How blurred the symbol is, in percent of the text size, measured as Figma's layer blur is" />
+                <NumericUpDown Grid.Row="10" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" Value="{Binding DrumOverlay.BlurPercent}" Minimum="0" Maximum="50" Increment="0.1" FormatString="0.##" />
                 <CheckBox Grid.Row="3" Grid.Column="1" IsVisible="{Binding DrumOverlay.IsShown}" IsChecked="{Binding DrumOverlay.Invert}" Content="Invert what's behind it"
                           ToolTip.Tip="A difference blend: light over dark, dark over the words. Best with white." />
                 <TextBlock Grid.Row="4" Classes="label" Text="Size (%)" VerticalAlignment="Center" IsVisible="{Binding DrumOverlay.IsShown}"
@@ -521,10 +548,11 @@
           <Expander Classes="fold" IsExpanded="True" IsVisible="{Binding IsDrumOverlay}">
             <Expander.Header><TextBlock Classes="strong" Text="Animation" /></Expander.Header>
             <StackPanel Spacing="6" IsEnabled="{Binding DrumOverlay.HasVoice}" IsVisible="{Binding DrumOverlay.IsShown}">
-              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+              <Grid ColumnDefinitions="118,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
                 <TextBlock Classes="label" Text="Lifetime (beats)" VerticalAlignment="Center"
-                           ToolTip.Tip="How long a symbol stays after its hit; it fades out over the last quarter" />
-                <NumericUpDown Grid.Column="1" Value="{Binding DrumOverlay.LifetimeBeats}" Minimum="0.25" Maximum="64" Increment="0.5" FormatString="0.##" />
+                           ToolTip.Tip="How many beats a symbol stays after its hit; it fades out over the last quarter. 0: it stays for good (unless it leaves with its row)." />
+                <NumericUpDown Grid.Column="1" Value="{Binding DrumOverlay.LifetimeBeats}" Minimum="0" Maximum="256" Increment="1" FormatString="0.##"
+                               ToolTip.Tip="0 = forever" />
                 <TextBlock Grid.Row="1" Classes="label" Text="In velocity ↑ (%)" VerticalAlignment="Center"
                            ToolTip.Tip="How fast it's rising as it comes in, in percent of the text size per beat (negative: falling). It slows to a stop in its place." />
                 <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding DrumOverlay.InVelocityYPercent}" Minimum="-2000" Maximum="2000" Increment="20" FormatString="0.#" />
@@ -535,8 +563,13 @@
                            ToolTip.Tip="How long it takes to come to a stop in its place" />
                 <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding DrumOverlay.InBeats}" Minimum="0" Maximum="8" Increment="0.125" FormatString="0.###" />
                 <TextBlock Grid.Row="4" Classes="label" Text="Pop (%)" VerticalAlignment="Center"
-                           ToolTip.Tip="How much it swells as its hit plays, settling back in a moment" />
+                           ToolTip.Tip="How far past its size it grows as it pops in from small, before settling (0: appears at its size)" />
                 <NumericUpDown Grid.Row="4" Grid.Column="1" Value="{Binding DrumOverlay.PopPercent}" Minimum="0" Maximum="400" Increment="10" FormatString="0" />
+                <TextBlock Grid.Row="5" Classes="label" Text="Spin in (°)" VerticalAlignment="Center"
+                           ToolTip.Tip="How far it's turned as it comes in; it swings a little past upright, then settles" />
+                <NumericUpDown Grid.Row="5" Grid.Column="1" Value="{Binding DrumOverlay.SpinDegrees}" Minimum="-360" Maximum="360" Increment="5" FormatString="0.#" />
+                <CheckBox Grid.Row="6" Grid.Column="1" IsChecked="{Binding DrumOverlay.FadeWithRow}" Content="Leave with the row"
+                          ToolTip.Tip="Fade out as the next row of words starts, even before the lifetime is up" />
               </Grid>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
                 <Button Content="Same for all voices" HorizontalAlignment="Stretch" Command="{Binding DrumOverlay.CopyAnimationToAllCommand}"
